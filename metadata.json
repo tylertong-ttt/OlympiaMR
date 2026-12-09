@@ -1,0 +1,8 @@
+{
+  "name": "Đường lên đỉnh Olympia Mở rộng",
+  "description": "Đấu trường tri thức multiplayer thời gian thực phong cách Light Fantasy với bấm chuông mili-giây, câu hỏi cá cược Tricky Yes/No, cửa hàng đổi nền và bảng xếp hạng toàn diện.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,950 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================
+    // 0. GLOBAL DEFAULT-DENY SAFETY NET
+    // =========================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================
+    // 1. REUSABLE PRIMITIVE HELPERS
+    // =========================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // Tyler (tongthethuan2020@gmail.com) is bootstrapped as Shop & System Admin.
+    // Strictly requires email_verified == true to prevent email spoofing.
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'tongthethuan2020@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isRoomHost(roomId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid;
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // =========================================================
+    // 2. ENTITY VALIDATION BLUEPRINTS
+    // =========================================================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'avatarId', 'frameId', 'activeBackgroundId',
+        'ownedBackgroundIds', 'ownedFrameIds', 'ownedItemIds',
+        'accumulatedCoins', 'totalMatches', 'totalWins', 'betWins', 'betTotal',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'avatarId', 'avatarDataUrl', 'frameId',
+        'activeBackgroundId', 'activeCoverId',
+        'ownedBackgroundIds', 'ownedFrameIds', 'ownedAvatarIds', 'ownedCoverIds', 'ownedItemIds',
+        'accumulatedCoins', 'totalMatches', 'totalWins', 'betWins', 'betTotal',
+        'lastClaimedMatchId',
+        'seasonId', 'seasonRP', 'seasonPeakRP', 'claimedRankRewards', 'seasonHistory',
+        'unlockedTitles', 'activeTitle', 'freeShieldCards',
+        'exp', 'level',
+        'claimedAchievementIds', 'bestFastestBuzzesInMatch', 'bestWinStreakInMatch',
+        'bestHard30InMatch', 'totalHard30Correct', 'betWins100Plus', 'betWins250Plus',
+        'allInWins', 'comebackWins',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.uid == userId &&
+      isValidId(data.uid) &&
+      isStringBounded(data.email, 3, 200) &&
+      isStringBounded(data.displayName, 1, 50) &&
+      isStringBounded(data.avatarId, 1, 64) &&
+      (!('avatarDataUrl' in data) || isStringBounded(data.avatarDataUrl, 0, 15000)) &&
+      isStringBounded(data.frameId, 1, 64) &&
+      isStringBounded(data.activeBackgroundId, 1, 64) &&
+      (!('activeCoverId' in data) || isStringBounded(data.activeCoverId, 0, 64)) &&
+      isBoundedStringList(data.ownedBackgroundIds, 100) &&
+      isBoundedStringList(data.ownedFrameIds, 200) &&
+      (!('ownedAvatarIds' in data) || isBoundedStringList(data.ownedAvatarIds, 200)) &&
+      (!('ownedCoverIds' in data) || isBoundedStringList(data.ownedCoverIds, 100)) &&
+      isBoundedStringList(data.ownedItemIds, 200) &&
+      data.accumulatedCoins is number && data.accumulatedCoins >= 0 && data.accumulatedCoins <= 10000000 &&
+      data.totalMatches is number && data.totalMatches >= 0 && data.totalMatches <= 100000 &&
+      data.totalWins is number && data.totalWins >= 0 && data.totalWins <= 100000 &&
+      data.betWins is number && data.betWins >= 0 && data.betWins <= 100000 &&
+      data.betTotal is number && data.betTotal >= 0 && data.betTotal <= 100000 &&
+      data.betWins <= data.betTotal &&
+      (!('lastClaimedMatchId' in data) || isStringBounded(data.lastClaimedMatchId, 0, 128)) &&
+      (!('seasonId' in data) || isStringBounded(data.seasonId, 0, 20)) &&
+      (!('seasonRP' in data) || (data.seasonRP is number && data.seasonRP >= 0 && data.seasonRP <= 1000000)) &&
+      (!('seasonPeakRP' in data) || (data.seasonPeakRP is number && data.seasonPeakRP >= 0 && data.seasonPeakRP <= 1000000)) &&
+      (!('claimedRankRewards' in data) || isBoundedStringList(data.claimedRankRewards, 10)) &&
+      (!('seasonHistory' in data) || (data.seasonHistory is list && data.seasonHistory.size() <= 30 && (data.seasonHistory.size() == 0 || data.seasonHistory[0] is map))) &&
+      (!('unlockedTitles' in data) || isBoundedStringList(data.unlockedTitles, 30)) &&
+      (!('activeTitle' in data) || isStringBounded(data.activeTitle, 0, 60)) &&
+      (!('freeShieldCards' in data) || (data.freeShieldCards is number && data.freeShieldCards >= 0 && data.freeShieldCards <= 100)) &&
+      (!('exp' in data) || (data.exp is number && data.exp >= 0 && data.exp <= 10000000)) &&
+      (!('level' in data) || (data.level is number && data.level >= 1 && data.level <= 200)) &&
+      (!('claimedAchievementIds' in data) || isBoundedStringList(data.claimedAchievementIds, 50)) &&
+      (!('bestFastestBuzzesInMatch' in data) || (data.bestFastestBuzzesInMatch is number && data.bestFastestBuzzesInMatch >= 0 && data.bestFastestBuzzesInMatch <= 500)) &&
+      (!('bestWinStreakInMatch' in data) || (data.bestWinStreakInMatch is number && data.bestWinStreakInMatch >= 0 && data.bestWinStreakInMatch <= 500)) &&
+      (!('bestHard30InMatch' in data) || (data.bestHard30InMatch is number && data.bestHard30InMatch >= 0 && data.bestHard30InMatch <= 500)) &&
+      (!('totalHard30Correct' in data) || (data.totalHard30Correct is number && data.totalHard30Correct >= 0 && data.totalHard30Correct <= 100000)) &&
+      (!('betWins100Plus' in data) || (data.betWins100Plus is number && data.betWins100Plus >= 0 && data.betWins100Plus <= 100000)) &&
+      (!('betWins250Plus' in data) || (data.betWins250Plus is number && data.betWins250Plus >= 0 && data.betWins250Plus <= 100000)) &&
+      (!('allInWins' in data) || (data.allInWins is number && data.allInWins >= 0 && data.allInWins <= 100000)) &&
+      (!('comebackWins' in data) || (data.comebackWins is number && data.comebackWins >= 0 && data.comebackWins <= 100000)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'avatarId', 'frameId',
+        'accumulatedCoins', 'totalMatches', 'totalWins', 'betWins', 'betTotal',
+        'isPublic', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'displayName', 'avatarId', 'avatarDataUrl', 'frameId', 'activeCoverId',
+        'accumulatedCoins', 'totalMatches', 'totalWins', 'betWins', 'betTotal',
+        'seasonId', 'seasonRP', 'exp', 'level', 'activeTitle',
+        'isPublic', 'updatedAt'
+      ]) &&
+      data.uid == userId &&
+      isValidId(data.uid) &&
+      isStringBounded(data.displayName, 1, 50) &&
+      isStringBounded(data.avatarId, 1, 64) &&
+      (!('avatarDataUrl' in data) || isStringBounded(data.avatarDataUrl, 0, 15000)) &&
+      isStringBounded(data.frameId, 1, 64) &&
+      (!('activeCoverId' in data) || isStringBounded(data.activeCoverId, 0, 64)) &&
+      data.accumulatedCoins is number && data.accumulatedCoins >= 0 && data.accumulatedCoins <= 10000000 &&
+      data.totalMatches is number && data.totalMatches >= 0 && data.totalMatches <= 100000 &&
+      data.totalWins is number && data.totalWins >= 0 && data.totalWins <= 100000 &&
+      data.betWins is number && data.betWins >= 0 && data.betWins <= 100000 &&
+      data.betTotal is number && data.betTotal >= 0 && data.betTotal <= 100000 &&
+      data.betWins <= data.betTotal &&
+      (!('seasonId' in data) || isStringBounded(data.seasonId, 0, 20)) &&
+      (!('seasonRP' in data) || (data.seasonRP is number && data.seasonRP >= 0 && data.seasonRP <= 1000000)) &&
+      (!('exp' in data) || (data.exp is number && data.exp >= 0 && data.exp <= 10000000)) &&
+      (!('level' in data) || (data.level is number && data.level >= 1 && data.level <= 200)) &&
+      (!('activeTitle' in data) || isStringBounded(data.activeTitle, 0, 60)) &&
+      data.isPublic == true &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidClaimedMatch(data, userId, matchId) {
+      return data.keys().hasAll(['matchId', 'uid', 'coinsEarned', 'claimedAt']) &&
+      data.keys().hasOnly(['matchId', 'uid', 'coinsEarned', 'claimedAt']) &&
+      data.matchId == matchId &&
+      data.uid == userId &&
+      isValidId(data.matchId) &&
+      isValidId(data.uid) &&
+      data.coinsEarned is number && data.coinsEarned >= 0 && data.coinsEarned <= 100000 &&
+      data.claimedAt == request.time;
+    }
+
+    function isValidShopItem(data, itemId) {
+      return data.keys().hasAll([
+        'id', 'name', 'description', 'category', 'price', 'imageUrl',
+        'previewGradient', 'accentColor', 'isDefault', 'isActive',
+        'sortOrder', 'updatedBy', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'name', 'description', 'category', 'rarity', 'setTag', 'exclusiveUnlock', 'price', 'imageUrl',
+        'previewGradient', 'accentColor', 'isDefault', 'isActive',
+        'sortOrder', 'updatedBy', 'updatedAt'
+      ]) &&
+      data.id == itemId &&
+      isValidId(data.id) &&
+      isStringBounded(data.name, 1, 80) &&
+      isStringBounded(data.description, 0, 240) &&
+      data.category in ['background', 'frame', 'avatar', 'cover', 'title', 'effect', 'other'] &&
+      (!('rarity' in data) || data.rarity in ['Common', 'Rare', 'Epic', 'Legendary']) &&
+      (!('setTag' in data) || isStringBounded(data.setTag, 0, 40)) &&
+      (!('exclusiveUnlock' in data) || isStringBounded(data.exclusiveUnlock, 0, 40)) &&
+      data.price is number && data.price >= 0 && data.price <= 1000000 &&
+      isStringBounded(data.imageUrl, 0, 500) &&
+      isStringBounded(data.previewGradient, 0, 200) &&
+      isStringBounded(data.accentColor, 0, 40) &&
+      data.isDefault is bool &&
+      data.isActive is bool &&
+      data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+      isStringBounded(data.updatedBy, 1, 128) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidAppSettings(data, settingId) {
+      return data.keys().hasAll([
+        'id', 'defaultBettingSec', 'shieldCost', 'hopeStarCost',
+        'soundEnabledByDefault', 'updatedBy', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'announcement', 'defaultBettingSec', 'shieldCost', 'hopeStarCost',
+        'soundEnabledByDefault', 'updatedBy', 'updatedAt'
+      ]) &&
+      data.id == settingId &&
+      isValidId(data.id) &&
+      (!('announcement' in data) || isStringBounded(data.announcement, 0, 240)) &&
+      data.defaultBettingSec is number && data.defaultBettingSec >= 10 && data.defaultBettingSec <= 60 &&
+      data.shieldCost is number && data.shieldCost >= 5 && data.shieldCost <= 200 &&
+      data.hopeStarCost is number && data.hopeStarCost >= 5 && data.hopeStarCost <= 200 &&
+      data.soundEnabledByDefault is bool &&
+      isStringBounded(data.updatedBy, 1, 128) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidGameRoom(data, roomId) {
+      return data.keys().hasAll([
+        'roomCode', 'title', 'hostUid', 'hostName', 'status', 'allowGuests',
+        'targetQuestions', 'questionsAsked', 'phase', 'buzzerOpen', 'buzzerOpenedAtMs',
+        'bettingRoundId', 'bettingEndsAtMs', 'bettingDurationSec', 'auctionStatus',
+        'lastEventType', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'roomCode', 'title', 'hostUid', 'hostName', 'status', 'allowGuests',
+        'targetQuestions', 'questionsAsked', 'phase',
+        'currentQuestionId', 'currentQuestionText', 'currentQuestionCategory',
+        'currentQuestionDifficulty', 'currentQuestionPoints', 'currentQuestionType',
+        'revealedAnswer', 'revealedExplanation',
+        'buzzerOpen', 'buzzerOpenedAtMs',
+        'bettingRoundId', 'bettingEndsAtMs', 'bettingDurationSec',
+        'auctionWinnerPlayerId', 'auctionWinnerName', 'auctionWinnerBet', 'auctionStatus',
+        'lastEventId', 'lastEventType', 'lastEventMessage', 'lastEventDelta',
+        'matchId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.roomCode == roomId &&
+      isValidRoomCode(data.roomCode) &&
+      isStringBounded(data.title, 1, 100) &&
+      isValidId(data.hostUid) &&
+      isStringBounded(data.hostName, 1, 50) &&
+      data.status in ['lobby', 'playing', 'finished'] &&
+      data.allowGuests is bool &&
+      data.targetQuestions is number && data.targetQuestions >= 1 && data.targetQuestions <= 100 &&
+      data.questionsAsked is number && data.questionsAsked >= 0 && data.questionsAsked <= 100 &&
+      data.phase in ['idle', 'question', 'betting', 'auction_locked', 'answer_revealed'] &&
+      (!('currentQuestionId' in data) || isStringBounded(data.currentQuestionId, 0, 64)) &&
+      (!('currentQuestionText' in data) || isStringBounded(data.currentQuestionText, 0, 1000)) &&
+      (!('currentQuestionCategory' in data) || isStringBounded(data.currentQuestionCategory, 0, 60)) &&
+      (!('currentQuestionDifficulty' in data) || (data.currentQuestionDifficulty is number && data.currentQuestionDifficulty >= 1 && data.currentQuestionDifficulty <= 3)) &&
+      (!('currentQuestionPoints' in data) || (data.currentQuestionPoints is number && data.currentQuestionPoints >= 0 && data.currentQuestionPoints <= 200)) &&
+      (!('currentQuestionType' in data) || data.currentQuestionType in ['regular', 'betting']) &&
+      (!('revealedAnswer' in data) || isStringBounded(data.revealedAnswer, 0, 300)) &&
+      (!('revealedExplanation' in data) || isStringBounded(data.revealedExplanation, 0, 500)) &&
+      data.buzzerOpen is bool &&
+      data.buzzerOpenedAtMs is number && data.buzzerOpenedAtMs >= 0 &&
+      isStringBounded(data.bettingRoundId, 0, 80) &&
+      data.bettingEndsAtMs is number && data.bettingEndsAtMs >= 0 &&
+      data.bettingDurationSec is number && data.bettingDurationSec >= 5 && data.bettingDurationSec <= 120 &&
+      (!('auctionWinnerPlayerId' in data) || isStringBounded(data.auctionWinnerPlayerId, 0, 128)) &&
+      (!('auctionWinnerName' in data) || isStringBounded(data.auctionWinnerName, 0, 50)) &&
+      (!('auctionWinnerBet' in data) || (data.auctionWinnerBet is number && data.auctionWinnerBet >= 0 && data.auctionWinnerBet <= 1000000)) &&
+      data.auctionStatus in ['none', 'pending', 'won', 'lost'] &&
+      (!('lastEventId' in data) || isStringBounded(data.lastEventId, 0, 80)) &&
+      data.lastEventType in ['none', 'coins', 'auction_win', 'bet_won', 'bet_lost', 'tactical', 'info'] &&
+      (!('lastEventMessage' in data) || isStringBounded(data.lastEventMessage, 0, 240)) &&
+      (!('lastEventDelta' in data) || (data.lastEventDelta is number && data.lastEventDelta >= -100000 && data.lastEventDelta <= 100000)) &&
+      (!('matchId' in data) || isStringBounded(data.matchId, 0, 128)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidRoomPlayer(data, roomId, playerId) {
+      return data.keys().hasAll([
+        'id', 'roomId', 'uid', 'displayName', 'avatarId', 'frameId',
+        'isManual', 'isGuest', 'linked', 'coins', 'correctCount',
+        'betWins', 'betTotal', 'joinedAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'roomId', 'uid', 'displayName', 'avatarId', 'avatarDataUrl', 'frameId', 'activeCoverId', 'activeTitle', 'rankTierId',
+        'isManual', 'isGuest', 'linked', 'coins', 'correctCount',
+        'correct10', 'correct20', 'correct30', 'buzzCount', 'buzzTotalElapsedMs', 'fastestBuzzMs',
+        'betCoinsWon', 'betCoinsLost', 'tacticalUsedCount',
+        'betWins', 'betTotal',
+        'fastestBuzzCount', 'currentStreak', 'maxStreak', 'hard30Correct', 'betWinMaxWager', 'allInWins', 'midMatchRank',
+        'shieldActive', 'hopeStarActive', 'lastTacticalType', 'lastTacticalAtMs',
+        'joinedAt', 'updatedAt'
+      ]) &&
+      data.id == playerId &&
+      isValidId(data.id) &&
+      data.roomId == roomId &&
+      isValidRoomCode(data.roomId) &&
+      isStringBounded(data.uid, 0, 128) &&
+      isStringBounded(data.displayName, 1, 50) &&
+      isStringBounded(data.avatarId, 1, 64) &&
+      (!('avatarDataUrl' in data) || isStringBounded(data.avatarDataUrl, 0, 15000)) &&
+      isStringBounded(data.frameId, 1, 64) &&
+      (!('activeCoverId' in data) || isStringBounded(data.activeCoverId, 0, 64)) &&
+      (!('activeTitle' in data) || isStringBounded(data.activeTitle, 0, 60)) &&
+      (!('rankTierId' in data) || data.rankTierId in ['bronze', 'silver', 'gold', 'platinum', 'olympia']) &&
+      data.isManual is bool &&
+      data.isGuest is bool &&
+      data.linked is bool &&
+      data.coins is number && data.coins >= -100000 && data.coins <= 1000000 &&
+      data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 500 &&
+      (!('correct10' in data) || (data.correct10 is number && data.correct10 >= 0 && data.correct10 <= 500)) &&
+      (!('correct20' in data) || (data.correct20 is number && data.correct20 >= 0 && data.correct20 <= 500)) &&
+      (!('correct30' in data) || (data.correct30 is number && data.correct30 >= 0 && data.correct30 <= 500)) &&
+      (!('buzzCount' in data) || (data.buzzCount is number && data.buzzCount >= 0 && data.buzzCount <= 500)) &&
+      (!('buzzTotalElapsedMs' in data) || (data.buzzTotalElapsedMs is number && data.buzzTotalElapsedMs >= 0 && data.buzzTotalElapsedMs <= 100000000)) &&
+      (!('fastestBuzzMs' in data) || (data.fastestBuzzMs is number && data.fastestBuzzMs >= 0 && data.fastestBuzzMs <= 3600000)) &&
+      (!('betCoinsWon' in data) || (data.betCoinsWon is number && data.betCoinsWon >= 0 && data.betCoinsWon <= 10000000)) &&
+      (!('betCoinsLost' in data) || (data.betCoinsLost is number && data.betCoinsLost >= 0 && data.betCoinsLost <= 10000000)) &&
+      (!('tacticalUsedCount' in data) || (data.tacticalUsedCount is number && data.tacticalUsedCount >= 0 && data.tacticalUsedCount <= 500)) &&
+      data.betWins is number && data.betWins >= 0 && data.betWins <= 500 &&
+      data.betTotal is number && data.betTotal >= 0 && data.betTotal <= 500 &&
+      data.betWins <= data.betTotal &&
+      (!('fastestBuzzCount' in data) || (data.fastestBuzzCount is number && data.fastestBuzzCount >= 0 && data.fastestBuzzCount <= 500)) &&
+      (!('currentStreak' in data) || (data.currentStreak is number && data.currentStreak >= 0 && data.currentStreak <= 500)) &&
+      (!('maxStreak' in data) || (data.maxStreak is number && data.maxStreak >= 0 && data.maxStreak <= 500)) &&
+      (!('hard30Correct' in data) || (data.hard30Correct is number && data.hard30Correct >= 0 && data.hard30Correct <= 500)) &&
+      (!('betWinMaxWager' in data) || (data.betWinMaxWager is number && data.betWinMaxWager >= 0 && data.betWinMaxWager <= 1000000)) &&
+      (!('allInWins' in data) || (data.allInWins is number && data.allInWins >= 0 && data.allInWins <= 500)) &&
+      (!('midMatchRank' in data) || (data.midMatchRank is number && data.midMatchRank >= 0 && data.midMatchRank <= 500)) &&
+      (!('shieldActive' in data) || data.shieldActive is bool) &&
+      (!('hopeStarActive' in data) || data.hopeStarActive is bool) &&
+      (!('lastTacticalType' in data) || data.lastTacticalType in ['none', 'shield', 'hope_star']) &&
+      (!('lastTacticalAtMs' in data) || (data.lastTacticalAtMs is number && data.lastTacticalAtMs >= 0)) &&
+      data.joinedAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidRoomBuzz(data, roomId) {
+      return data.keys().hasAll([
+        'roomId', 'questionId', 'playerId', 'displayName', 'avatarId',
+        'elapsedMs', 'buzzedAtMs', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'roomId', 'questionId', 'playerId', 'displayName', 'avatarId',
+        'activeTitle', 'rankTierId',
+        'elapsedMs', 'buzzedAtMs', 'createdAt'
+      ]) &&
+      data.roomId == roomId &&
+      isValidRoomCode(data.roomId) &&
+      isStringBounded(data.questionId, 1, 64) &&
+      isValidId(data.playerId) &&
+      isStringBounded(data.displayName, 1, 50) &&
+      isStringBounded(data.avatarId, 1, 64) &&
+      (!('activeTitle' in data) || isStringBounded(data.activeTitle, 0, 60)) &&
+      (!('rankTierId' in data) || data.rankTierId in ['bronze', 'silver', 'gold', 'platinum', 'olympia']) &&
+      data.elapsedMs is number && data.elapsedMs >= 0 && data.elapsedMs <= 3600000 &&
+      data.buzzedAtMs is number && data.buzzedAtMs > 0 &&
+      data.createdAt == request.time;
+    }
+
+    function isValidRoomBet(data, roomId) {
+      return data.keys().hasAll([
+        'roomId', 'bettingRoundId', 'playerId', 'displayName', 'avatarId',
+        'amount', 'placedAtMs', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'roomId', 'bettingRoundId', 'playerId', 'displayName', 'avatarId',
+        'amount', 'placedAtMs', 'createdAt'
+      ]) &&
+      data.roomId == roomId &&
+      isValidRoomCode(data.roomId) &&
+      isStringBounded(data.bettingRoundId, 1, 80) &&
+      isValidId(data.playerId) &&
+      isStringBounded(data.displayName, 1, 50) &&
+      isStringBounded(data.avatarId, 1, 64) &&
+      data.amount is number && data.amount >= 10 && data.amount <= 1000000 &&
+      data.placedAtMs is number && data.placedAtMs > 0 &&
+      data.createdAt == request.time;
+    }
+
+    function isValidHostQuestion(data, roomId, questionId) {
+      return data.keys().hasAll([
+        'id', 'roomId', 'hostUid', 'text', 'answer', 'category',
+        'difficulty', 'points', 'type', 'used', 'orderIndex', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'roomId', 'hostUid', 'text', 'answer', 'explanation', 'category',
+        'difficulty', 'points', 'type', 'used', 'orderIndex', 'createdAt'
+      ]) &&
+      data.id == questionId &&
+      isValidId(data.id) &&
+      data.roomId == roomId &&
+      isValidRoomCode(data.roomId) &&
+      isValidId(data.hostUid) &&
+      isStringBounded(data.text, 1, 1000) &&
+      isStringBounded(data.answer, 1, 300) &&
+      (!('explanation' in data) || isStringBounded(data.explanation, 0, 500)) &&
+      isStringBounded(data.category, 1, 60) &&
+      data.difficulty in [1, 2, 3] &&
+      data.points in [10, 20, 30] &&
+      data.type in ['regular', 'betting'] &&
+      data.used is bool &&
+      data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidMatchRecord(data, matchId) {
+      return data.keys().hasAll([
+        'id', 'roomCode', 'title', 'hostUid', 'hostName',
+        'questionCount', 'participantUids', 'results', 'isPublic', 'finishedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'roomCode', 'title', 'hostUid', 'hostName',
+        'questionCount', 'participantUids', 'results', 'isPublic', 'finishedAt'
+      ]) &&
+      data.id == matchId &&
+      isValidId(data.id) &&
+      isValidRoomCode(data.roomCode) &&
+      isStringBounded(data.title, 1, 100) &&
+      isValidId(data.hostUid) &&
+      isStringBounded(data.hostName, 1, 50) &&
+      data.questionCount is number && data.questionCount >= 0 && data.questionCount <= 200 &&
+      isBoundedStringList(data.participantUids, 50) &&
+      data.results is list && data.results.size() <= 50 && (data.results.size() == 0 || data.results[0] is map) &&
+      data.isPublic == true &&
+      data.finishedAt == request.time;
+    }
+
+    // =========================================================
+    // 3. COLLECTION RULES
+    // =========================================================
+
+    // Admins allowlist: read-only for self check, no client writes
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && request.auth.uid == userId;
+      allow list, write: if false;
+    }
+
+    // Global App Settings (public get, Admin Tyler exclusive writes)
+    match /appSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidAppSettings(incoming(), settingId);
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // Private User Profiles (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().accumulatedCoins == 0 &&
+        incoming().totalMatches == 0 &&
+        incoming().totalWins == 0 &&
+        incoming().betWins == 0 &&
+        incoming().betTotal == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Admin Tyler has unrestricted access to equip any cosmetic & manage profiles
+          isAdmin() ||
+          // Action 1: Update display profile & equip owned background/frame/avatar/cover/title
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'avatarId', 'avatarDataUrl', 'frameId', 'activeBackgroundId', 'activeCoverId', 'activeTitle', 'updatedAt'
+            ]) &&
+            incoming().activeBackgroundId in existing().ownedBackgroundIds &&
+            incoming().frameId in existing().ownedFrameIds &&
+            (
+              incoming().avatarId == existing().avatarId ||
+              incoming().avatarId.matches('^av_.*$') ||
+              ('ownedAvatarIds' in existing() && incoming().avatarId in existing().ownedAvatarIds)
+            ) &&
+            (
+              !('activeCoverId' in incoming()) ||
+              incoming().activeCoverId == '' ||
+              incoming().activeCoverId == 'cover_olympia_sunset' ||
+              ('ownedCoverIds' in existing() && incoming().activeCoverId in existing().ownedCoverIds)
+            ) &&
+            (
+              !('activeTitle' in incoming()) ||
+              incoming().activeTitle == '' ||
+              ('unlockedTitles' in existing() && incoming().activeTitle in existing().unlockedTitles)
+            )
+          ) ||
+          // Action 2: Purchase a shop item (coins strictly decrease or stay equal; exclusive rank frame cannot be purchased here)
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'accumulatedCoins', 'ownedBackgroundIds', 'ownedFrameIds', 'ownedAvatarIds',
+              'ownedCoverIds', 'ownedItemIds', 'activeBackgroundId', 'frameId',
+              'avatarId', 'activeCoverId', 'updatedAt'
+            ]) &&
+            incoming().accumulatedCoins <= existing().accumulatedCoins &&
+            (
+              !('frame_season_olympia' in incoming().ownedFrameIds) ||
+              ('frame_season_olympia' in existing().ownedFrameIds)
+            )
+          ) ||
+          // Action 3: Atomically claim earned match coins, RP, EXP/Level & achievement stats (guarded by existsAfter sentinel)
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'accumulatedCoins', 'totalMatches', 'totalWins', 'betWins', 'betTotal', 'lastClaimedMatchId',
+              'seasonId', 'seasonRP', 'seasonPeakRP', 'exp', 'level',
+              'bestFastestBuzzesInMatch', 'bestWinStreakInMatch', 'bestHard30InMatch',
+              'totalHard30Correct', 'betWins100Plus', 'betWins250Plus', 'allInWins', 'comebackWins',
+              'updatedAt'
+            ]) &&
+            'lastClaimedMatchId' in incoming() &&
+            isValidId(incoming().lastClaimedMatchId) &&
+            incoming().accumulatedCoins >= existing().accumulatedCoins &&
+            incoming().accumulatedCoins <= existing().accumulatedCoins + 15000 &&
+            incoming().totalMatches == existing().totalMatches + 1 &&
+            incoming().totalWins >= existing().totalWins &&
+            incoming().totalWins <= existing().totalWins + 1 &&
+            (!('seasonRP' in incoming()) || incoming().seasonRP <= (('seasonRP' in existing()) ? existing().seasonRP : 0) + 20000) &&
+            (!('exp' in incoming()) || incoming().exp <= (('exp' in existing()) ? existing().exp : 0) + 5000) &&
+            exists(/databases/$(database)/documents/matches/$(incoming().lastClaimedMatchId)) &&
+            !exists(/databases/$(database)/documents/users/$(userId)/claimedMatches/$(incoming().lastClaimedMatchId)) &&
+            existsAfter(/databases/$(database)/documents/users/$(userId)/claimedMatches/$(incoming().lastClaimedMatchId))
+          ) ||
+          // Action 4: Automatic 6-month Season Rollover (resets seasonRP & archives previous peak tier)
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'seasonId', 'seasonRP', 'seasonPeakRP', 'claimedRankRewards', 'seasonHistory', 'updatedAt'
+            ]) &&
+            (!('seasonId' in existing()) || incoming().seasonId != existing().seasonId) &&
+            incoming().seasonRP == 0 &&
+            incoming().seasonPeakRP == 0 &&
+            incoming().claimedRankRewards.size() == 0
+          ) ||
+          // Action 5: Claim Seasonal Rank Milestone Reward (strictly enforces 3500+ RP for exclusive frame)
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'accumulatedCoins', 'claimedRankRewards', 'freeShieldCards', 'unlockedTitles', 'ownedFrameIds', 'updatedAt'
+            ]) &&
+            incoming().accumulatedCoins >= existing().accumulatedCoins &&
+            incoming().accumulatedCoins <= existing().accumulatedCoins + 450 &&
+            incoming().claimedRankRewards.size() == (('claimedRankRewards' in existing()) ? existing().claimedRankRewards.size() : 0) + 1 &&
+            (
+              !('freeShieldCards' in incoming()) ||
+              incoming().freeShieldCards <= (('freeShieldCards' in existing()) ? existing().freeShieldCards : 0) + 1
+            ) &&
+            (
+              !('frame_season_olympia' in incoming().ownedFrameIds) ||
+              ('frame_season_olympia' in existing().ownedFrameIds) ||
+              ('seasonRP' in existing() && existing().seasonRP >= 3500)
+            )
+          ) ||
+          // Action 6: Claim Multi-Tier Achievement Coin Reward
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'accumulatedCoins', 'claimedAchievementIds', 'updatedAt'
+            ]) &&
+            incoming().accumulatedCoins >= existing().accumulatedCoins &&
+            incoming().accumulatedCoins <= existing().accumulatedCoins + 1000 &&
+            incoming().claimedAchievementIds.size() == (('claimedAchievementIds' in existing()) ? existing().claimedAchievementIds.size() : 0) + 1
+          ) ||
+          // Action 7: Consume 1 Rank-rewarded Free Shield Card during a live match
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['freeShieldCards', 'updatedAt']) &&
+            'freeShieldCards' in existing() &&
+            existing().freeShieldCards >= 1 &&
+            incoming().freeShieldCards == existing().freeShieldCards - 1
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Sentinel subcollection preventing double-claiming a match
+      match /claimedMatches/{matchId} {
+        allow get: if isValidId(userId) && isValidId(matchId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && resource.data.uid == userId;
+        allow create: if isValidId(userId) &&
+          isValidId(matchId) &&
+          isOwner(userId) &&
+          isValidClaimedMatch(incoming(), userId, matchId) &&
+          exists(/databases/$(database)/documents/matches/$(matchId));
+        allow update, delete: if false;
+      }
+    }
+
+    // Public PII-free Global Leaderboard
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId) && resource.data.isPublic == true;
+      allow list: if resource.data.isPublic == true;
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidLeaderboardEntry(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isValidLeaderboardEntry(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'avatarId', 'avatarDataUrl', 'frameId', 'activeCoverId', 'activeTitle',
+              'accumulatedCoins', 'totalMatches', 'totalWins', 'betWins', 'betTotal',
+              'seasonId', 'seasonRP', 'exp', 'level', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Website Background, Cover, Avatar & Frame Shop (Admin Tyler exclusive writes)
+    match /shopItems/{itemId} {
+      allow get: if isValidId(itemId) && (resource.data.isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isAdmin();
+
+      allow create: if isValidId(itemId) &&
+        isAdmin() &&
+        isValidShopItem(incoming(), itemId);
+
+      allow update: if isValidId(itemId) &&
+        isAdmin() &&
+        isValidShopItem(incoming(), itemId) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'category', 'rarity', 'setTag', 'exclusiveUnlock', 'price', 'imageUrl',
+          'previewGradient', 'accentColor', 'isDefault', 'isActive',
+          'sortOrder', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // Live Multiplayer Game Rooms
+    match /rooms/{roomId} {
+      allow get: if isValidRoomCode(roomId);
+      allow list: if isVerifiedUser() && resource.data.hostUid == request.auth.uid;
+
+      allow create: if isValidRoomCode(roomId) &&
+        isVerifiedUser() &&
+        isValidGameRoom(incoming(), roomId) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().status == 'lobby' &&
+        incoming().phase == 'idle' &&
+        incoming().questionsAsked == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidRoomCode(roomId) &&
+        isValidGameRoom(incoming(), roomId) &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          // Terminal state lock: once finished, non-admin cannot mutate
+          (
+            existing().status != 'finished' &&
+            isVerifiedUser() &&
+            existing().hostUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'status', 'allowGuests', 'targetQuestions', 'questionsAsked', 'phase',
+              'currentQuestionId', 'currentQuestionText', 'currentQuestionCategory',
+              'currentQuestionDifficulty', 'currentQuestionPoints', 'currentQuestionType',
+              'revealedAnswer', 'revealedExplanation',
+              'buzzerOpen', 'buzzerOpenedAtMs',
+              'bettingRoundId', 'bettingEndsAtMs', 'bettingDurationSec',
+              'auctionWinnerPlayerId', 'auctionWinnerName', 'auctionWinnerBet', 'auctionStatus',
+              'lastEventId', 'lastEventType', 'lastEventMessage', 'lastEventDelta',
+              'matchId', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidRoomCode(roomId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().hostUid == request.auth.uid)
+      );
+
+      // Room Players Subcollection (Master Gate checks parent room)
+      match /players/{playerId} {
+        allow get: if isValidRoomCode(roomId) && isValidId(playerId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+        allow list: if isValidRoomCode(roomId) &&
+          resource.data.roomId == roomId &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow create: if isValidRoomCode(roomId) &&
+          isValidId(playerId) &&
+          isValidRoomPlayer(incoming(), roomId, playerId) &&
+          incoming().joinedAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'finished' && (
+            // Host creating a manual slot
+            (
+              isRoomHost(roomId) &&
+              incoming().isManual == true
+            ) ||
+            // Verified Google player self-joining
+            (
+              isVerifiedUser() &&
+              playerId == request.auth.uid &&
+              incoming().uid == request.auth.uid &&
+              incoming().isGuest == false &&
+              incoming().isManual == false &&
+              incoming().coins == 0 &&
+              incoming().correctCount == 0 &&
+              incoming().betWins == 0 &&
+              incoming().betTotal == 0
+            ) ||
+            // Guest quick-play joining a room that permits guests
+            (
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true &&
+              incoming().isGuest == true &&
+              incoming().isManual == false &&
+              incoming().uid == '' &&
+              incoming().coins == 0 &&
+              incoming().correctCount == 0 &&
+              incoming().betWins == 0 &&
+              incoming().betTotal == 0
+            )
+          );
+
+        allow update: if isValidRoomCode(roomId) &&
+          isValidId(playerId) &&
+          isValidRoomPlayer(incoming(), roomId, playerId) &&
+          incoming().id == existing().id &&
+          incoming().roomId == existing().roomId &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) && (
+            isAdmin() ||
+            // Action 1: Host updates coins / detailed stats / tactical flags / display name during active match
+            (
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'finished' &&
+              isRoomHost(roomId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'avatarId', 'frameId', 'activeCoverId', 'activeTitle', 'rankTierId', 'coins', 'correctCount',
+                'correct10', 'correct20', 'correct30', 'buzzCount', 'buzzTotalElapsedMs', 'fastestBuzzMs',
+                'betCoinsWon', 'betCoinsLost', 'tacticalUsedCount',
+                'betWins', 'betTotal',
+                'fastestBuzzCount', 'currentStreak', 'maxStreak', 'hard30Correct', 'betWinMaxWager', 'allInWins', 'midMatchRank',
+                'linked', 'uid', 'shieldActive', 'hopeStarActive',
+                'lastTacticalType', 'lastTacticalAtMs', 'updatedAt'
+              ])
+            ) ||
+            // Action 2: Player links/claims an unlinked manual slot
+            (
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'finished' &&
+              existing().isManual == true &&
+              existing().linked == false &&
+              incoming().linked == true &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'uid', 'avatarId', 'avatarDataUrl', 'frameId', 'activeCoverId', 'activeTitle', 'rankTierId', 'linked', 'isGuest', 'updatedAt'
+              ]) &&
+              (
+                (isVerifiedUser() && incoming().uid == request.auth.uid && incoming().isGuest == false) ||
+                (get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true && incoming().uid == '' && incoming().isGuest == true)
+              )
+            ) ||
+            // Action 3: Verified player updates own avatar/nickname/title/rank in room
+            (
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'finished' &&
+              isVerifiedUser() &&
+              existing().uid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'avatarId', 'avatarDataUrl', 'frameId', 'activeCoverId', 'activeTitle', 'rankTierId', 'updatedAt'
+              ])
+            ) ||
+            // Action 4: In-Match Tactical Item Activation (Shield -20 xu OR Free Shield Card from Rank, or Hope Star -15 xu)
+            (
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'playing' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'coins', 'shieldActive', 'hopeStarActive', 'tacticalUsedCount', 'lastTacticalType', 'lastTacticalAtMs', 'updatedAt'
+              ]) &&
+              (
+                (isVerifiedUser() && existing().uid == request.auth.uid) ||
+                (existing().isGuest == true && get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true)
+              ) && (
+                // Activate Khiên Bảo Hộ (-20 xu OR 1 Free Shield Card from Seasonal Rank)
+                (
+                  incoming().shieldActive == true &&
+                  (!('shieldActive' in existing()) || existing().shieldActive == false) &&
+                  incoming().lastTacticalType == 'shield' &&
+                  (
+                    (existing().coins >= 20 && incoming().coins == existing().coins - 20) ||
+                    (
+                      isVerifiedUser() &&
+                      existing().uid == request.auth.uid &&
+                      incoming().coins == existing().coins &&
+                      exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                      'freeShieldCards' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+                      get(/databases/$(database)/documents/users/$(request.auth.uid)).data.freeShieldCards >= 1
+                    )
+                  )
+                ) ||
+                // Activate Ngôi Sao Hy Vọng (-15 xu)
+                (
+                  incoming().hopeStarActive == true &&
+                  (!('hopeStarActive' in existing()) || existing().hopeStarActive == false) &&
+                  incoming().lastTacticalType == 'hope_star' &&
+                  existing().coins >= 15 &&
+                  incoming().coins == existing().coins - 15
+                )
+              )
+            ) ||
+            // Action 5: Player records own buzz reaction time stats while playing
+            (
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'playing' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'buzzCount', 'buzzTotalElapsedMs', 'fastestBuzzMs', 'updatedAt'
+              ]) &&
+              (
+                (isVerifiedUser() && existing().uid == request.auth.uid) ||
+                (existing().isGuest == true && get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true)
+              )
+            )
+          );
+
+        allow delete: if isValidRoomCode(roomId) && isValidId(playerId) && (isRoomHost(roomId) || isAdmin());
+      }
+
+      // Room Buzzes Subcollection (Millisecond buzzer order)
+      match /buzzes/{buzzId} {
+        allow get: if isValidRoomCode(roomId) && isValidId(buzzId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+        allow list: if isValidRoomCode(roomId) &&
+          resource.data.roomId == roomId &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow create: if isValidRoomCode(roomId) &&
+          isValidId(buzzId) &&
+          isValidRoomBuzz(incoming(), roomId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'playing' &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.buzzerOpen == true &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().playerId)) && (
+            isVerifiedUser() ||
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true
+          );
+
+        allow update: if false;
+        allow delete: if isValidRoomCode(roomId) && isValidId(buzzId) && (isRoomHost(roomId) || isAdmin());
+      }
+
+      // Room Bets Subcollection (Tricky Yes/No Auction)
+      match /bets/{betId} {
+        allow get: if isValidRoomCode(roomId) && isValidId(betId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+        allow list: if isValidRoomCode(roomId) &&
+          resource.data.roomId == roomId &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow create: if isValidRoomCode(roomId) &&
+          isValidId(betId) &&
+          isValidRoomBet(incoming(), roomId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'playing' &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.phase == 'betting' &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().playerId)) &&
+          incoming().amount <= get(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().playerId)).data.coins && (
+            isVerifiedUser() ||
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true
+          );
+
+        allow update: if isValidRoomCode(roomId) &&
+          isValidId(betId) &&
+          isValidRoomBet(incoming(), roomId) &&
+          incoming().roomId == existing().roomId &&
+          incoming().bettingRoundId == existing().bettingRoundId &&
+          incoming().playerId == existing().playerId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'placedAtMs', 'createdAt']) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.phase == 'betting' &&
+          incoming().amount <= get(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().playerId)).data.coins && (
+            isVerifiedUser() ||
+            get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true
+          );
+
+        allow delete: if isValidRoomCode(roomId) && isValidId(betId) && (isRoomHost(roomId) || isAdmin());
+      }
+
+      // Private Host Question Bank (answers hidden from players)
+      match /hostQuestions/{questionId} {
+        allow get: if isValidRoomCode(roomId) && isValidId(questionId) && (isRoomHost(roomId) || isAdmin());
+        allow list: if isValidRoomCode(roomId) && isVerifiedUser() && (resource.data.hostUid == request.auth.uid || isAdmin());
+
+        allow create: if isValidRoomCode(roomId) &&
+          isValidId(questionId) &&
+          isRoomHost(roomId) &&
+          isValidHostQuestion(incoming(), roomId, questionId) &&
+          incoming().hostUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+
+        allow update: if isValidRoomCode(roomId) &&
+          isValidId(questionId) &&
+          isRoomHost(roomId) &&
+          isValidHostQuestion(incoming(), roomId, questionId) &&
+          incoming().id == existing().id &&
+          incoming().roomId == existing().roomId &&
+          incoming().hostUid == existing().hostUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'text', 'answer', 'explanation', 'category', 'difficulty', 'points', 'type', 'used', 'orderIndex'
+          ]);
+
+        allow delete: if isValidRoomCode(roomId) && isValidId(questionId) && (isRoomHost(roomId) || isAdmin());
+      }
+    }
+
+    // Immutable Completed Match History
+    match /matches/{matchId} {
+      allow get: if isValidId(matchId) && resource.data.isPublic == true;
+      allow list: if resource.data.isPublic == true;
+
+      allow create: if isValidId(matchId) &&
+        isVerifiedUser() &&
+        isValidMatchRecord(incoming(), matchId) &&
+        incoming().hostUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/rooms/$(incoming().roomCode)) &&
+        get(/databases/$(database)/documents/rooms/$(incoming().roomCode)).data.hostUid == request.auth.uid;
+
+      allow update, delete: if isValidId(matchId) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,429 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing PII, accumulated coin wallet, owned shop items, and personal stats.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "avatarId": { "type": "string", "maxLength": 64 },
+        "avatarDataUrl": { "type": "string", "maxLength": 15000 },
+        "frameId": { "type": "string", "maxLength": 64 },
+        "activeBackgroundId": { "type": "string", "maxLength": 64 },
+        "activeCoverId": { "type": "string", "maxLength": 64 },
+        "ownedBackgroundIds": { "type": "array", "description": "Owned background IDs (max 60)" },
+        "ownedFrameIds": { "type": "array", "description": "Owned frame IDs (max 200)" },
+        "ownedAvatarIds": { "type": "array", "description": "Owned avatar IDs (max 200)" },
+        "ownedCoverIds": { "type": "array", "description": "Owned profile cover IDs (max 100)" },
+        "ownedItemIds": { "type": "array", "description": "Owned general shop item IDs (max 200)" },
+        "accumulatedCoins": { "type": "number" },
+        "totalMatches": { "type": "number" },
+        "totalWins": { "type": "number" },
+        "betWins": { "type": "number" },
+        "betTotal": { "type": "number" },
+        "lastClaimedMatchId": { "type": "string", "maxLength": 128 },
+        "seasonId": { "type": "string", "maxLength": 20 },
+        "seasonRP": { "type": "number" },
+        "seasonPeakRP": { "type": "number" },
+        "claimedRankRewards": { "type": "array", "description": "Claimed rank tier IDs for current season (max 10)" },
+        "seasonHistory": { "type": "array", "description": "Archive of peak badges achieved in previous 6-month seasons (max 30)" },
+        "unlockedTitles": { "type": "array", "description": "Unlocked seasonal titles (max 30)" },
+        "activeTitle": { "type": "string", "maxLength": 60 },
+        "freeShieldCards": { "type": "number" },
+        "exp": { "type": "number" },
+        "level": { "type": "number" },
+        "claimedAchievementIds": { "type": "array", "description": "Claimed multi-tier achievement IDs (max 50)" },
+        "bestFastestBuzzesInMatch": { "type": "number" },
+        "bestWinStreakInMatch": { "type": "number" },
+        "bestHard30InMatch": { "type": "number" },
+        "totalHard30Correct": { "type": "number" },
+        "betWins100Plus": { "type": "number" },
+        "betWins250Plus": { "type": "number" },
+        "allInWins": { "type": "number" },
+        "comebackWins": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "avatarId",
+        "frameId",
+        "activeBackgroundId",
+        "ownedBackgroundIds",
+        "ownedFrameIds",
+        "ownedItemIds",
+        "accumulatedCoins",
+        "totalMatches",
+        "totalWins",
+        "betWins",
+        "betTotal",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public, PII-free player statistics for the Global Leaderboard.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "avatarId": { "type": "string", "maxLength": 64 },
+        "avatarDataUrl": { "type": "string", "maxLength": 15000 },
+        "frameId": { "type": "string", "maxLength": 64 },
+        "activeCoverId": { "type": "string", "maxLength": 64 },
+        "accumulatedCoins": { "type": "number" },
+        "totalMatches": { "type": "number" },
+        "totalWins": { "type": "number" },
+        "betWins": { "type": "number" },
+        "betTotal": { "type": "number" },
+        "seasonId": { "type": "string", "maxLength": 20 },
+        "seasonRP": { "type": "number" },
+        "exp": { "type": "number" },
+        "level": { "type": "number" },
+        "activeTitle": { "type": "string", "maxLength": 60 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "avatarId",
+        "frameId",
+        "accumulatedCoins",
+        "totalMatches",
+        "totalWins",
+        "betWins",
+        "betTotal",
+        "isPublic",
+        "updatedAt"
+      ]
+    },
+    "ClaimedMatch": {
+      "title": "ClaimedMatch",
+      "description": "Sentinel record preventing duplicate reward claims for a finished match.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coinsEarned": { "type": "number" },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "uid", "coinsEarned", "claimedAt"]
+    },
+    "ShopItem": {
+      "title": "ShopItem",
+      "description": "Website background, profile cover, avatar, or ornate frame managed exclusively by Admin (Tyler).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "enum": ["background", "frame", "avatar", "cover", "title", "effect", "other"] },
+        "rarity": { "type": "string", "enum": ["Common", "Rare", "Epic", "Legendary"] },
+        "setTag": { "type": "string", "maxLength": 40 },
+        "exclusiveUnlock": { "type": "string", "maxLength": 40 },
+        "price": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "previewGradient": { "type": "string", "maxLength": 200 },
+        "accentColor": { "type": "string", "maxLength": 40 },
+        "isDefault": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "category",
+        "price",
+        "imageUrl",
+        "previewGradient",
+        "accentColor",
+        "isDefault",
+        "isActive",
+        "sortOrder",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global application settings managed exclusively by Admin (Tyler).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "announcement": { "type": "string", "maxLength": 240 },
+        "defaultBettingSec": { "type": "number" },
+        "shieldCost": { "type": "number" },
+        "hopeStarCost": { "type": "number" },
+        "soundEnabledByDefault": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "defaultBettingSec", "shieldCost", "hopeStarCost", "soundEnabledByDefault", "updatedBy", "updatedAt"]
+    },
+    "GameRoom": {
+      "title": "GameRoom",
+      "description": "Live multiplayer Olympia tournament room controlled by a Host.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "status": { "type": "string", "enum": ["lobby", "playing", "finished"] },
+        "allowGuests": { "type": "boolean" },
+        "targetQuestions": { "type": "number" },
+        "questionsAsked": { "type": "number" },
+        "phase": { "type": "string", "enum": ["idle", "question", "betting", "auction_locked", "answer_revealed"] },
+        "currentQuestionId": { "type": "string", "maxLength": 64 },
+        "currentQuestionText": { "type": "string", "maxLength": 1000 },
+        "currentQuestionCategory": { "type": "string", "maxLength": 60 },
+        "currentQuestionDifficulty": { "type": "number" },
+        "currentQuestionPoints": { "type": "number" },
+        "currentQuestionType": { "type": "string", "enum": ["regular", "betting"] },
+        "revealedAnswer": { "type": "string", "maxLength": 300 },
+        "revealedExplanation": { "type": "string", "maxLength": 500 },
+        "buzzerOpen": { "type": "boolean" },
+        "buzzerOpenedAtMs": { "type": "number" },
+        "bettingRoundId": { "type": "string", "maxLength": 80 },
+        "bettingEndsAtMs": { "type": "number" },
+        "bettingDurationSec": { "type": "number" },
+        "auctionWinnerPlayerId": { "type": "string", "maxLength": 128 },
+        "auctionWinnerName": { "type": "string", "maxLength": 50 },
+        "auctionWinnerBet": { "type": "number" },
+        "auctionStatus": { "type": "string", "enum": ["none", "pending", "won", "lost"] },
+        "lastEventId": { "type": "string", "maxLength": 80 },
+        "lastEventType": { "type": "string", "enum": ["none", "coins", "auction_win", "bet_won", "bet_lost", "tactical", "info"] },
+        "lastEventMessage": { "type": "string", "maxLength": 240 },
+        "lastEventDelta": { "type": "number" },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode",
+        "title",
+        "hostUid",
+        "hostName",
+        "status",
+        "allowGuests",
+        "targetQuestions",
+        "questionsAsked",
+        "phase",
+        "buzzerOpen",
+        "buzzerOpenedAtMs",
+        "bettingRoundId",
+        "bettingEndsAtMs",
+        "bettingDurationSec",
+        "auctionStatus",
+        "lastEventType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "A participant in a live room (self-joined or Host-added manual slot), including in-match tactical items.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "avatarId": { "type": "string", "maxLength": 64 },
+        "avatarDataUrl": { "type": "string", "maxLength": 15000 },
+        "frameId": { "type": "string", "maxLength": 64 },
+        "activeCoverId": { "type": "string", "maxLength": 64 },
+        "activeTitle": { "type": "string", "maxLength": 60 },
+        "rankTierId": { "type": "string", "enum": ["bronze", "silver", "gold", "platinum", "olympia"] },
+        "isManual": { "type": "boolean" },
+        "isGuest": { "type": "boolean" },
+        "linked": { "type": "boolean" },
+        "coins": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "correct10": { "type": "number" },
+        "correct20": { "type": "number" },
+        "correct30": { "type": "number" },
+        "buzzCount": { "type": "number" },
+        "buzzTotalElapsedMs": { "type": "number" },
+        "fastestBuzzMs": { "type": "number" },
+        "betCoinsWon": { "type": "number" },
+        "betCoinsLost": { "type": "number" },
+        "tacticalUsedCount": { "type": "number" },
+        "betWins": { "type": "number" },
+        "betTotal": { "type": "number" },
+        "fastestBuzzCount": { "type": "number" },
+        "currentStreak": { "type": "number" },
+        "maxStreak": { "type": "number" },
+        "hard30Correct": { "type": "number" },
+        "betWinMaxWager": { "type": "number" },
+        "allInWins": { "type": "number" },
+        "midMatchRank": { "type": "number" },
+        "shieldActive": { "type": "boolean" },
+        "hopeStarActive": { "type": "boolean" },
+        "lastTacticalType": { "type": "string", "enum": ["none", "shield", "hope_star"] },
+        "lastTacticalAtMs": { "type": "number" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "uid",
+        "displayName",
+        "avatarId",
+        "frameId",
+        "isManual",
+        "isGuest",
+        "linked",
+        "coins",
+        "correctCount",
+        "betWins",
+        "betTotal",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "RoomBuzz": {
+      "title": "RoomBuzz",
+      "description": "Millisecond-ordered buzzer press for the active question.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "questionId": { "type": "string", "maxLength": 64 },
+        "playerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "avatarId": { "type": "string", "maxLength": 64 },
+        "activeTitle": { "type": "string", "maxLength": 60 },
+        "rankTierId": { "type": "string", "enum": ["bronze", "silver", "gold", "platinum", "olympia"] },
+        "elapsedMs": { "type": "number" },
+        "buzzedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "questionId", "playerId", "displayName", "avatarId", "elapsedMs", "buzzedAtMs", "createdAt"]
+    },
+    "RoomBet": {
+      "title": "RoomBet",
+      "description": "Auction wager placed during a Tricky Yes/No Betting question.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "bettingRoundId": { "type": "string", "maxLength": 80 },
+        "playerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "avatarId": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "placedAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "bettingRoundId", "playerId", "displayName", "avatarId", "amount", "placedAtMs", "createdAt"]
+    },
+    "HostQuestion": {
+      "title": "HostQuestion",
+      "description": "Private Host question bank entry stored per room so answers remain hidden from players.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "answer": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "explanation": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "difficulty": { "type": "number" },
+        "points": { "type": "number" },
+        "type": { "type": "string", "enum": ["regular", "betting"] },
+        "used": { "type": "boolean" },
+        "orderIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "hostUid", "text", "answer", "category", "difficulty", "points", "type", "used", "orderIndex", "createdAt"]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Immutable completed tournament match record for Match History and reward claiming.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "hostUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "questionCount": { "type": "number" },
+        "participantUids": { "type": "array", "description": "Bounded list of participant UIDs (max 50)" },
+        "results": { "type": "array", "description": "Bounded list of player final standings (max 50)" },
+        "isPublic": { "type": "boolean" },
+        "finishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomCode", "title", "hostUid", "hostName", "questionCount", "participantUids", "results", "isPublic", "finishedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin allowlist document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 }
+      },
+      "required": ["uid", "email"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles, coin wallets, and owned shop items (PII isolated)."
+    },
+    "/users/{userId}/claimedMatches/{matchId}": {
+      "schema": { "$ref": "#/entities/ClaimedMatch" },
+      "description": "Sentinel records ensuring each finished match can only credit accumulatedCoins once per user."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public, PII-free Global Leaderboard statistics."
+    },
+    "/shopItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ShopItem" },
+      "description": "Shop products (frames, avatars, profile covers, website backgrounds) managed exclusively by Tyler."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global application settings managed exclusively by Tyler."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/GameRoom" },
+      "description": "Live multiplayer quiz tournament rooms keyed by 6-character room code."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Real-time player roster inside a room (self-joined or Host-added) with tactical item states."
+    },
+    "/rooms/{roomId}/buzzes/{buzzId}": {
+      "schema": { "$ref": "#/entities/RoomBuzz" },
+      "description": "Millisecond-ordered buzzer presses for the active question."
+    },
+    "/rooms/{roomId}/bets/{betId}": {
+      "schema": { "$ref": "#/entities/RoomBet" },
+      "description": "Real-time auction bids for Tricky Yes/No Betting questions."
+    },
+    "/rooms/{roomId}/hostQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/HostQuestion" },
+      "description": "Private Host question bank for a room (hidden from players)."
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Immutable completed match history and podium standings."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin role records (read-only from client)."
+    }
+  }
+}

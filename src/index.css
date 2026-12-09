@@ -1,0 +1,339 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --olympia-night: #080f24;
+  --olympia-royal: #162454;
+  --olympia-gold: #e4a92c;
+  --olympia-gold-bright: #f7cf64;
+  --olympia-pearl: rgba(255, 252, 246, 0.89);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--olympia-night);
+    color: #16203a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    min-height: 100vh;
+    overflow-x: clip;
+  }
+
+  body {
+    background-color: transparent;
+    min-height: 100vh;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  a:focus-visible {
+    outline: 2px solid rgba(247, 207, 100, 0.9);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Frosted Pearl Light Fantasy Card with Specular Highlight Rim */
+.fantasy-card {
+  background: linear-gradient(165deg, rgba(255, 253, 248, 0.92) 0%, rgba(248, 244, 234, 0.86) 100%);
+  border: 1px solid rgba(212, 168, 72, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 14px 36px -14px rgba(7, 14, 36, 0.34);
+  backdrop-filter: blur(18px) saturate(130%);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+}
+
+.fantasy-card-interactive {
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease;
+}
+
+.fantasy-card-interactive:hover {
+  transform: translateY(-3px);
+  border-color: rgba(232, 184, 72, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 20px 44px -14px rgba(10, 18, 48, 0.45),
+    0 0 24px -6px rgba(245, 190, 66, 0.25);
+}
+
+/* Deep Royal Velvet Stage Surface */
+.royal-stage {
+  background: linear-gradient(155deg, rgba(13, 22, 54, 0.84) 0%, rgba(26, 21, 66, 0.86) 100%);
+  border: 1px solid rgba(235, 194, 96, 0.46);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 178, 0.22),
+    0 22px 50px -14px rgba(5, 9, 26, 0.62);
+  backdrop-filter: blur(18px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+}
+
+/* Sovereign Metallic Gold Primary Action Button with Luminous Sheen Sweep */
+.gold-action-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #cf8c17 0%, #f5c855 48%, #d7961c 100%);
+  color: #191204;
+  border: 1px solid rgba(255, 242, 194, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 225, 0.85),
+    inset 0 -2px 0 rgba(124, 74, 6, 0.35),
+    0 8px 20px -5px rgba(224, 160, 32, 0.52);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 150ms ease;
+}
+
+.gold-action-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.42) 48%,
+    transparent 76%
+  );
+  transform: translateX(-120%);
+  transition: transform 480ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.gold-action-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 235, 0.92),
+    inset 0 -2px 0 rgba(124, 74, 6, 0.35),
+    0 12px 26px -5px rgba(235, 174, 42, 0.65);
+}
+
+.gold-action-btn:hover:not(:disabled)::after {
+  transform: translateX(120%);
+}
+
+.gold-action-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+  box-shadow:
+    inset 0 2px 4px rgba(120, 72, 6, 0.35),
+    0 4px 12px -4px rgba(216, 155, 36, 0.45);
+}
+
+/* Deep Royal Sapphire Secondary CTA Button */
+.btn-royal {
+  background: linear-gradient(145deg, #1a2a6c 0%, #24398e 55%, #162256 100%);
+  color: #fef6df;
+  border: 1px solid rgba(234, 194, 98, 0.4);
+  box-shadow:
+    inset 0 1px 0 rgba(196, 214, 255, 0.22),
+    inset 0 -2px 0 rgba(6, 10, 30, 0.45),
+    0 8px 18px -6px rgba(10, 18, 52, 0.55);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms ease,
+    filter 150ms ease;
+}
+
+.btn-royal:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(247, 207, 100, 0.72);
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 195, 0.3),
+    0 12px 24px -6px rgba(16, 30, 88, 0.65);
+}
+
+.btn-royal:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+}
+
+/* Frosted Glass Button for Dark Overlays & Preview Bars */
+.btn-glass {
+  background: rgba(15, 24, 58, 0.58);
+  color: #fef3c7;
+  border: 1px solid rgba(253, 224, 138, 0.34);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 6px 16px -6px rgba(4, 8, 22, 0.5);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.btn-glass:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: rgba(24, 38, 86, 0.78);
+  border-color: rgba(253, 224, 138, 0.68);
+}
+
+.btn-glass:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+}
+
+/* Crisp Frosted Pearl Button for Light Cards */
+.btn-pearl {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 241, 230, 0.92) 100%);
+  color: #1e293b;
+  border: 1px solid rgba(180, 152, 92, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 3px 10px -4px rgba(15, 23, 42, 0.16);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.btn-pearl:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(217, 158, 36, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 8px 18px -6px rgba(15, 23, 42, 0.22);
+}
+
+.btn-pearl:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+}
+
+/* Custom Golden Range Slider for Background Blur */
+.olympia-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(253, 224, 138, 0.28) 0%, rgba(245, 184, 46, 0.78) 100%);
+  outline: none;
+}
+
+.olympia-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fef08a 0%, #eab308 60%, #b45309 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 10px rgba(234, 179, 8, 0.65);
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.olympia-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+  box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.25), 0 2px 12px rgba(234, 179, 8, 0.8);
+}
+
+.olympia-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fef08a 0%, #eab308 60%, #b45309 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 10px rgba(234, 179, 8, 0.65);
+  cursor: pointer;
+}
+
+/* Gentle Float for Hero Olympia Crest */
+@keyframes olympiaCrestFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.logo-float {
+  animation: olympiaCrestFloat 4.6s ease-in-out infinite;
+}
+
+/* Animated Rarity Aura Glows for Equipped Frames */
+@keyframes rarityPulseRare {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.45));
+  }
+  50% {
+    filter: drop-shadow(0 0 11px rgba(56, 189, 248, 0.8));
+  }
+}
+
+@keyframes rarityPulseEpic {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 6px rgba(167, 139, 250, 0.55));
+  }
+  50% {
+    filter: drop-shadow(0 0 14px rgba(192, 132, 252, 0.92));
+  }
+}
+
+@keyframes rarityPulseLegendary {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.68)) drop-shadow(0 0 16px rgba(245, 158, 11, 0.35));
+  }
+  50% {
+    filter: drop-shadow(0 0 14px rgba(253, 224, 71, 0.96)) drop-shadow(0 0 26px rgba(245, 158, 11, 0.62));
+  }
+}
+
+.rarity-aura-rare {
+  animation: rarityPulseRare 3.2s ease-in-out infinite;
+}
+
+.rarity-aura-epic {
+  animation: rarityPulseEpic 2.8s ease-in-out infinite;
+}
+
+.rarity-aura-legendary {
+  animation: rarityPulseLegendary 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
