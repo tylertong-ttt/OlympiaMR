@@ -2,10 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import confetti from 'canvas-confetti';
 import {
+  AlertTriangle,
   Bell,
   Gavel,
   Link2,
+  Loader2,
   LogOut,
+  RefreshCw,
   Sparkles,
   Swords,
   Trophy,
@@ -39,6 +42,7 @@ import { PlayerIdentity } from './PlayerIdentity';
 interface PlayerScreenProps {
   room: GameRoom;
   players: RoomPlayer[];
+  playersLoaded?: boolean;
   buzzes: RoomBuzz[];
   bets: RoomBet[];
   onLeaveRoom: () => void;
@@ -47,12 +51,14 @@ interface PlayerScreenProps {
 export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   room,
   players,
+  playersLoaded = true,
   buzzes,
   bets,
   onLeaveRoom,
 }) => {
   const {
     firebaseUser,
+    profile,
     guest,
     shopItems,
     currentDisplayName,
@@ -75,6 +81,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     }
   });
   const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const [betAmount, setBetAmount] = useState<number>(10);
   const [betError, setBetError] = useState('');
   const [betSaved, setBetSaved] = useState(false);
@@ -85,6 +92,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const [toastBanner, setToastBanner] = useState<{ id: string; type: string; text: string } | null>(null);
   const lastSeenEventIdRef = useRef<string>('');
   const lastTickRef = useRef<number>(-1);
+  const joinAttemptKeyRef = useRef<string>('');
 
   // Determine current player's record in room (either self-joined or linked manual slot)
   const myPlayer = useMemo(() => {
@@ -134,15 +142,29 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
   const myBet = myPlayer ? activeBets.find((b) => b.playerId === myPlayer.id) : null;
 
-  // Auto-join if no unlinked manual slots exist and player isn't in room yet
+  // Auto-join ONCE after initial players snapshot loads (never loop on error!)
   useEffect(() => {
-    if (myPlayer || unlinkedManualSlots.length > 0 || joining) return;
+    if (!playersLoaded || myPlayer || unlinkedManualSlots.length > 0) return;
+    // Wait briefly for Google user profile to resolve so real name/avatar/rank are used immediately
+    const attemptKey = `${room.roomCode}_${myIdentityId}`;
+    if (joinAttemptKeyRef.current === attemptKey) return;
+    joinAttemptKeyRef.current = attemptKey;
+
+    const resolvedName =
+      profile?.displayName ||
+      firebaseUser?.displayName ||
+      currentDisplayName ||
+      'Nhà leo núi';
+
+    let active = true;
     setJoining(true);
+    setJoinError(null);
+
     void joinRoomAsPlayer({
       roomCode: room.roomCode,
       playerId: myIdentityId,
       uid: firebaseUser?.uid ?? '',
-      displayName: currentDisplayName,
+      displayName: resolvedName,
       avatarId: currentAvatarId,
       avatarDataUrl: currentAvatarDataUrl,
       frameId: currentFrameId,
@@ -150,14 +172,35 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       activeTitle: currentTitle,
       rankTierId: currentRankTier.id,
       isGuest: !firebaseUser,
-    }).finally(() => setJoining(false));
+    })
+      .catch((err) => {
+        if (!active) return;
+        let readable = 'Không thể tự động ghi danh vào phòng. Vui lòng thử lại.';
+        if (err instanceof Error) {
+          try {
+            const parsed = JSON.parse(err.message) as { error?: string };
+            readable = parsed.error ? `Lỗi kết nối phòng: ${parsed.error}` : err.message;
+          } catch {
+            readable = err.message;
+          }
+        }
+        setJoinError(readable);
+      })
+      .finally(() => {
+        if (active) setJoining(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [
+    playersLoaded,
     myPlayer,
     unlinkedManualSlots.length,
-    joining,
     room.roomCode,
     myIdentityId,
     firebaseUser,
+    profile?.displayName,
     currentDisplayName,
     currentAvatarId,
     currentAvatarDataUrl,
@@ -228,12 +271,18 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
   const handleJoinFresh = async () => {
     setJoining(true);
+    setJoinError(null);
+    const resolvedName =
+      profile?.displayName ||
+      firebaseUser?.displayName ||
+      currentDisplayName ||
+      'Nhà leo núi';
     try {
       await joinRoomAsPlayer({
         roomCode: room.roomCode,
         playerId: myIdentityId,
         uid: firebaseUser?.uid ?? '',
-        displayName: currentDisplayName,
+        displayName: resolvedName,
         avatarId: currentAvatarId,
         avatarDataUrl: currentAvatarDataUrl,
         frameId: currentFrameId,
@@ -242,6 +291,17 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
         rankTierId: currentRankTier.id,
         isGuest: !firebaseUser,
       });
+    } catch (err) {
+      let readable = 'Không thể vào phòng. Vui lòng kiểm tra kết nối mạng và thử lại.';
+      if (err instanceof Error) {
+        try {
+          const parsed = JSON.parse(err.message) as { error?: string };
+          readable = parsed.error ? `Lỗi vào phòng: ${parsed.error}` : err.message;
+        } catch {
+          readable = err.message;
+        }
+      }
+      setJoinError(readable);
     } finally {
       setJoining(false);
     }
@@ -249,6 +309,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
   const handleClaimSlot = async (slotId: string) => {
     setJoining(true);
+    setJoinError(null);
     try {
       await linkManualPlayerSlot({
         roomCode: room.roomCode,
@@ -268,6 +329,8 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
       } catch {
         // ignore
       }
+    } catch (err) {
+      setJoinError(err instanceof Error ? err.message : 'Không thể liên kết vị trí.');
     } finally {
       setJoining(false);
     }
@@ -335,6 +398,16 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     setSoundMuted(next);
   };
 
+  // Wait for initial players list before deciding manual slot gate vs auto-join
+  if (!playersLoaded) {
+    return (
+      <div className="py-20 flex flex-col items-center justify-center text-amber-100 gap-3">
+        <Loader2 className="w-7 h-7 animate-spin text-amber-300" />
+        <p className="text-sm font-medium">Đang đồng bộ danh sách thí sinh phòng #{room.roomCode}...</p>
+      </div>
+    );
+  }
+
   // Manual slot choice gate when unlinked manual slots exist
   if (!myPlayer && unlinkedManualSlots.length > 0) {
     return (
@@ -369,6 +442,12 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
           ))}
         </div>
 
+        {joinError && (
+          <div className="rounded-xl bg-rose-50 border border-rose-300 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+            {joinError}
+          </div>
+        )}
+
         <button
           type="button"
           disabled={joining}
@@ -383,6 +462,27 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
   return (
     <div className="max-w-3xl mx-auto space-y-4 pb-8">
+      {/* Visible Join Error Banner with Manual Retry (prevents silent loop & explains any rule/network issue) */}
+      {joinError && !myPlayer && (
+        <div className="rounded-2xl bg-rose-50 border-2 border-rose-400 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-start gap-2.5 text-xs text-rose-900">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold">Chưa thể ghi danh vào phòng #{room.roomCode}</div>
+              <div className="mt-0.5 opacity-90 break-words">{joinError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={joining}
+            onClick={() => void handleJoinFresh()}
+            className="gold-action-btn px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${joining ? 'animate-spin' : ''}`} />
+            {joining ? 'Đang thử lại...' : 'Thử vào phòng lại'}
+          </button>
+        </div>
+      )}
       {/* Real-time Floating Celebration / Auction Banner */}
       <AnimatePresence>
         {toastBanner && (

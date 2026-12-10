@@ -8,10 +8,10 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { calculateMatchEXP, calculateMatchRP } from '../data/progression';
-import { db, handleFirestoreError, OperationType } from '../firebase/config';
+import { db } from '../firebase/config';
 import type { GameRoom, HostQuestion, MatchRecord, RoomBet, RoomBuzz, RoomPlayer } from '../types/game';
 import { HostDashboard } from './HostDashboard';
 import { PlayerScreen } from './PlayerScreen';
@@ -28,12 +28,29 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
   const [room, setRoom] = useState<GameRoom | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [players, setPlayers] = useState<RoomPlayer[]>([]);
+  const [playersLoaded, setPlayersLoaded] = useState(false);
   const [buzzes, setBuzzes] = useState<RoomBuzz[]>([]);
   const [bets, setBets] = useState<RoomBet[]>([]);
   const [questions, setQuestions] = useState<HostQuestion[]>([]);
   const [matchRecord, setMatchRecord] = useState<MatchRecord | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [listenerNonce, setListenerNonce] = useState(0);
 
   const isHost = Boolean(firebaseUser?.uid && room?.hostUid === firebaseUser.uid);
+  const roomLoaded = Boolean(room);
+
+  // Reset per-room state when switching rooms
+  useEffect(() => {
+    setRoom(null);
+    setNotFound(false);
+    setPlayers([]);
+    setPlayersLoaded(false);
+    setBuzzes([]);
+    setBets([]);
+    setQuestions([]);
+    setMatchRecord(null);
+    setSyncError(null);
+  }, [roomCode]);
 
   // Subscribe to Room document
   useEffect(() => {
@@ -47,18 +64,20 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
           return;
         }
         setNotFound(false);
+        setSyncError(null);
         setRoom(snap.data() as GameRoom);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.GET, `rooms/${roomCode}`);
+        console.error(`Firestore Room GET error (rooms/${roomCode}):`, err);
+        setSyncError(`Không thể đồng bộ phòng #${roomCode}: ${err.message}`);
       },
     );
     return unsub;
-  }, [authReady, roomCode]);
+  }, [authReady, roomCode, listenerNonce]);
 
   // Subscribe to Players, Buzzes, Bets
   useEffect(() => {
-    if (!authReady || !roomCode || !room) return;
+    if (!authReady || !roomCode || !roomLoaded) return;
 
     const playersQ = query(
       collection(db, 'rooms', roomCode, 'players'),
@@ -71,8 +90,14 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
         const list: RoomPlayer[] = [];
         snap.forEach((d) => list.push(d.data() as RoomPlayer));
         setPlayers(list);
+        setPlayersLoaded(true);
+        setSyncError((prev) => (prev?.includes('danh sách thí sinh') ? null : prev));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `rooms/${roomCode}/players`),
+      (err) => {
+        console.error(`Firestore Players LIST error (rooms/${roomCode}/players):`, err);
+        setPlayersLoaded(true);
+        setSyncError(`Lỗi tải danh sách thí sinh: ${err.message}`);
+      },
     );
 
     const buzzesQ = query(
@@ -87,7 +112,9 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
         snap.forEach((d) => list.push({ id: d.id, ...(d.data() as Omit<RoomBuzz, 'id'>) }));
         setBuzzes(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `rooms/${roomCode}/buzzes`),
+      (err) => {
+        console.error(`Firestore Buzzes LIST error (rooms/${roomCode}/buzzes):`, err);
+      },
     );
 
     const betsQ = query(
@@ -102,7 +129,9 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
         snap.forEach((d) => list.push({ id: d.id, ...(d.data() as Omit<RoomBet, 'id'>) }));
         setBets(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `rooms/${roomCode}/bets`),
+      (err) => {
+        console.error(`Firestore Bets LIST error (rooms/${roomCode}/bets):`, err);
+      },
     );
 
     return () => {
@@ -110,7 +139,7 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
       unsubBuzzes();
       unsubBets();
     };
-  }, [authReady, roomCode, Boolean(room)]);
+  }, [authReady, roomCode, roomLoaded, listenerNonce]);
 
   // Subscribe to Private Host Questions ONLY when current user is the Host
   useEffect(() => {
@@ -128,10 +157,12 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
         list.sort((a, b) => a.orderIndex - b.orderIndex);
         setQuestions(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `rooms/${roomCode}/hostQuestions`),
+      (err) => {
+        console.error(`Firestore HostQuestions LIST error (rooms/${roomCode}/hostQuestions):`, err);
+      },
     );
     return unsub;
-  }, [authReady, roomCode, isHost, firebaseUser?.uid]);
+  }, [authReady, roomCode, isHost, firebaseUser?.uid, listenerNonce]);
 
   // Subscribe to final MatchRecord once room finishes so auto-claim fires immediately when persisted
   useEffect(() => {
@@ -179,12 +210,61 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
 
   if (!room) {
     return (
-      <div className="py-20 flex flex-col items-center justify-center text-amber-100 gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-amber-300" />
-        <p className="text-sm font-medium">Đang kết nối thời gian thực tới phòng #{roomCode}...</p>
+      <div className="py-20 flex flex-col items-center justify-center text-amber-100 gap-3 text-center px-4">
+        {syncError ? (
+          <div className="max-w-md fantasy-card rounded-2xl p-6 text-slate-900 space-y-3">
+            <AlertTriangle className="w-7 h-7 text-amber-600 mx-auto" />
+            <p className="text-sm font-bold">{syncError}</p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSyncError(null);
+                  setListenerNonce((n) => n + 1);
+                }}
+                className="gold-action-btn px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Kết nối lại
+              </button>
+              <button
+                type="button"
+                onClick={onLeaveRoom}
+                className="btn-pearl px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                Về sảnh đấu
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <Loader2 className="w-8 h-8 animate-spin text-amber-300" />
+            <p className="text-sm font-medium">Đang kết nối thời gian thực tới phòng #{roomCode}...</p>
+          </>
+        )}
       </div>
     );
   }
+
+  const syncErrorBanner = syncError ? (
+    <div className="max-w-5xl mx-auto mb-4 rounded-2xl bg-rose-50 border-2 border-rose-300 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-rose-900 shadow-sm">
+      <span className="inline-flex items-center gap-2">
+        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+        {syncError}
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          setSyncError(null);
+          setListenerNonce((n) => n + 1);
+        }}
+        className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+      >
+        <RefreshCw className="w-3.5 h-3.5" />
+        Kết nối lại phòng
+      </button>
+    </div>
+  ) : null;
 
   if (room.status === 'finished') {
     const fallbackMatch: MatchRecord = matchRecord ?? {
@@ -253,24 +333,31 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
 
   if (isHost) {
     return (
-      <HostDashboard
-        room={room}
-        players={players}
-        buzzes={buzzes}
-        bets={bets}
-        questions={questions}
-        onLeaveRoom={onLeaveRoom}
-      />
+      <>
+        {syncErrorBanner}
+        <HostDashboard
+          room={room}
+          players={players}
+          buzzes={buzzes}
+          bets={bets}
+          questions={questions}
+          onLeaveRoom={onLeaveRoom}
+        />
+      </>
     );
   }
 
   return (
-    <PlayerScreen
-      room={room}
-      players={players}
-      buzzes={buzzes}
-      bets={bets}
-      onLeaveRoom={onLeaveRoom}
-    />
+    <>
+      {syncErrorBanner}
+      <PlayerScreen
+        room={room}
+        players={players}
+        playersLoaded={playersLoaded}
+        buzzes={buzzes}
+        bets={bets}
+        onLeaveRoom={onLeaveRoom}
+      />
+    </>
   );
 };

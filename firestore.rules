@@ -700,13 +700,11 @@ service cloud.firestore {
         (isVerifiedUser() && existing().hostUid == request.auth.uid)
       );
 
-      // Room Players Subcollection (Master Gate checks parent room)
+      // Room Players Subcollection (Bound to roomId wildcard)
       match /players/{playerId} {
-        allow get: if isValidRoomCode(roomId) && isValidId(playerId) &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
+        allow get: if isValidRoomCode(roomId) && isValidId(playerId);
         allow list: if isValidRoomCode(roomId) &&
-          resource.data.roomId == roomId &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
+          resource.data.roomId == roomId;
 
         allow create: if isValidRoomCode(roomId) &&
           isValidId(playerId) &&
@@ -846,11 +844,9 @@ service cloud.firestore {
 
       // Room Buzzes Subcollection (Millisecond buzzer order)
       match /buzzes/{buzzId} {
-        allow get: if isValidRoomCode(roomId) && isValidId(buzzId) &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
+        allow get: if isValidRoomCode(roomId) && isValidId(buzzId);
         allow list: if isValidRoomCode(roomId) &&
-          resource.data.roomId == roomId &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
+          resource.data.roomId == roomId;
 
         allow create: if isValidRoomCode(roomId) &&
           isValidId(buzzId) &&
@@ -869,11 +865,9 @@ service cloud.firestore {
 
       // Room Bets Subcollection (Tricky Yes/No Auction)
       match /bets/{betId} {
-        allow get: if isValidRoomCode(roomId) && isValidId(betId) &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
+        allow get: if isValidRoomCode(roomId) && isValidId(betId);
         allow list: if isValidRoomCode(roomId) &&
-          resource.data.roomId == roomId &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
+          resource.data.roomId == roomId;
 
         allow create: if isValidRoomCode(roomId) &&
           isValidId(betId) &&
