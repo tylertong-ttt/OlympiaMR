@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -44,6 +44,14 @@ import {
   type ShopItem,
   type UserProfile,
 } from '../types/game';
+import { detectInAppBrowser, mapAuthErrorToVietnamese } from '../utils/inAppBrowser';
+
+export interface AuthNotice {
+  title: string;
+  message: string;
+  suggestExternalBrowser: boolean;
+  inAppName?: string;
+}
 
 const GUEST_STORAGE_KEY = 'olympia_guest_identity_v1';
 
@@ -110,7 +118,9 @@ interface AuthContextValue {
   claimableRankCount: number;
   claimableAchievementCount: number;
   isItemOwned: (item: ShopItem) => boolean;
-  signInGoogle: () => Promise<void>;
+  authNotice: AuthNotice | null;
+  clearAuthNotice: () => void;
+  signInGoogle: (options?: { force?: boolean }) => Promise<void>;
   signOutUser: () => Promise<void>;
   updateProfileSettings: (updates: {
     displayName: string;
@@ -153,6 +163,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [guest, setGuest] = useState<GuestIdentity>(() => loadOrCreateGuest());
   const [firestoreShopItems, setFirestoreShopItems] = useState<ShopItem[]>([]);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [authNotice, setAuthNotice] = useState<AuthNotice | null>(null);
   const rolloverAttemptedRef = useRef<string>('');
 
   const currentSeason = useMemo(() => getCurrentSeason(), []);
@@ -162,12 +173,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       firebaseUser?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase(),
   );
 
-  // Subscribe to Firebase Auth
+  // Subscribe to Firebase Auth & cleanly consume any pending redirect result without crashing
   useEffect(() => {
+    void getRedirectResult(auth).catch((err) => {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code && code !== 'auth/no-auth-event') {
+        console.warn('getRedirectResult notice:', code);
+      }
+    });
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
-      if (!user) {
+      if (user) {
+        setAuthNotice(null);
+      } else {
         setProfile(null);
       }
     });
@@ -469,8 +488,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [isAdmin, profile],
   );
 
-  const signInGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
+  const clearAuthNotice = useCallback(() => {
+    setAuthNotice(null);
+  }, []);
+
+  const signInGoogle = useCallback(async (options?: { force?: boolean }) => {
+    const inApp = detectInAppBrowser();
+    if (inApp.isInApp && !options?.force) {
+      setAuthNotice({
+        title: 'Mở bằng Safari / Chrome để đăng nhập Google',
+        message: `Trình duyệt nhúng của ${inApp.appName} thường chặn hoặc làm mất phiên đăng nhập Google ("missing initial state"). Hãy mở liên kết này bằng Safari hoặc Chrome để đăng nhập mượt mà, hoặc tiếp tục Chơi nhanh (Guest) ngay bây giờ.`,
+        suggestExternalBrowser: true,
+        inAppName: inApp.appName,
+      });
+      return;
+    }
+
+    setAuthNotice(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const mapped = mapAuthErrorToVietnamese(err);
+      // Silent close when user intentionally closed the Google popup window
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      setAuthNotice({
+        ...mapped,
+        inAppName: inApp.isInApp ? inApp.appName : undefined,
+      });
+    }
   }, []);
 
   const signOutUser = useCallback(async () => {
@@ -1198,6 +1246,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     claimableRankCount,
     claimableAchievementCount,
     isItemOwned,
+    authNotice,
+    clearAuthNotice,
     signInGoogle,
     signOutUser,
     updateProfileSettings,

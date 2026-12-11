@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Crown,
@@ -122,6 +122,22 @@ export const ShopView: React.FC<ShopViewProps> = ({
     hopeStarCost: appSettings.hopeStarCost,
     soundEnabledByDefault: appSettings.soundEnabledByDefault,
   });
+
+  useEffect(() => {
+    setSettingsForm({
+      announcement: appSettings.announcement ?? '',
+      defaultBettingSec: appSettings.defaultBettingSec,
+      shieldCost: appSettings.shieldCost,
+      hopeStarCost: appSettings.hopeStarCost,
+      soundEnabledByDefault: appSettings.soundEnabledByDefault,
+    });
+  }, [
+    appSettings.announcement,
+    appSettings.defaultBettingSec,
+    appSettings.shieldCost,
+    appSettings.hopeStarCost,
+    appSettings.soundEnabledByDefault,
+  ]);
 
   const visibleItems = useMemo(() => {
     return shopItems.filter((item) => {

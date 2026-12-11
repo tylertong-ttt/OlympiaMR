@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
   BellOff,
@@ -20,6 +21,7 @@ import {
   UserPlus,
   Volume2,
   VolumeX,
+  X,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -62,6 +64,7 @@ import { QuestionBankManager } from './QuestionBankManager';
 interface HostDashboardProps {
   room: GameRoom;
   players: RoomPlayer[];
+  playersLoaded?: boolean;
   buzzes: RoomBuzz[];
   bets: RoomBet[];
   questions: HostQuestion[];
@@ -71,6 +74,7 @@ interface HostDashboardProps {
 export const HostDashboard: React.FC<HostDashboardProps> = ({
   room,
   players,
+  playersLoaded = true,
   buzzes,
   bets,
   questions,
@@ -89,10 +93,36 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({
   const [muted, setMuted] = useState(isSoundMuted());
   const [busyAction, setBusyAction] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
-  const [tacticalAlert, setTacticalAlert] = useState<string | null>(null);
+  const [hostNotice, setHostNotice] = useState<{
+    id: string;
+    tone: 'tactical' | 'join' | 'buzz';
+    text: string;
+  } | null>(null);
 
   const prevBuzzCountRef = useRef<number>(0);
+  const seenFirstBuzzIdRef = useRef<string>('');
+  const seenPlayerIdsRef = useRef<Set<string> | null>(null);
   const seenTacticalMapRef = useRef<Record<string, number>>({});
+  const noticeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const pushHostNotice = (id: string, tone: 'tactical' | 'join' | 'buzz', text: string, durationMs = 6000) => {
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    setHostNotice({ id, tone, text });
+    noticeTimerRef.current = window.setTimeout(() => {
+      setHostNotice((cur) => (cur?.id === id ? null : cur));
+      noticeTimerRef.current = null;
+    }, durationMs);
+  };
 
   const inviteUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
@@ -142,30 +172,61 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({
     [questions],
   );
 
-  // Play buzzer chime on Host screen when a new player buzzes in!
+  // Play buzzer chime & show floating alert on Host screen when a player buzzes in!
   useEffect(() => {
     if (activeBuzzes.length > prevBuzzCountRef.current) {
       playBuzzerSfx();
+      const first = activeBuzzes[0];
+      if (first && first.id !== seenFirstBuzzIdRef.current) {
+        seenFirstBuzzIdRef.current = first.id;
+        pushHostNotice(
+          `buzz_${first.id}`,
+          'buzz',
+          `⚡ ${first.displayName} bấm chuông nhanh nhất (${(first.elapsedMs / 1000).toFixed(2)}s)!`,
+          5000,
+        );
+      }
+    }
+    if (activeBuzzes.length === 0) {
+      seenFirstBuzzIdRef.current = '';
     }
     prevBuzzCountRef.current = activeBuzzes.length;
-  }, [activeBuzzes.length]);
+  }, [activeBuzzes]);
 
-  // Real-time Tactical Activation Alert to Host!
+  // Real-time Player Join & Tactical Activation Notifications to Host!
   useEffect(() => {
-    let latestMsg: string | null = null;
+    if (!playersLoaded) return;
+    if (seenPlayerIdsRef.current === null) {
+      seenPlayerIdsRef.current = new Set(players.map((p) => p.id));
+      for (const p of players) {
+        seenTacticalMapRef.current[p.id] = p.lastTacticalAtMs ?? 0;
+      }
+      return;
+    }
+
+    let newestJoin: RoomPlayer | null = null;
+    let latestTacticalMsg: string | null = null;
+    let latestTacticalId = '';
     let latestType: 'shield' | 'hope_star' | null = null;
+
     for (const p of players) {
+      if (!seenPlayerIdsRef.current.has(p.id)) {
+        seenPlayerIdsRef.current.add(p.id);
+        newestJoin = p;
+      }
+
       const ts = p.lastTacticalAtMs ?? 0;
       if (ts > 0 && ts !== seenTacticalMapRef.current[p.id]) {
         const hadPrev = p.id in seenTacticalMapRef.current;
         seenTacticalMapRef.current[p.id] = ts;
         if (hadPrev) {
           const identity = formatPlayerIdentityText(p.displayName, p.rankTierId, p.activeTitle);
+          latestTacticalId = `tactical_${p.id}_${ts}`;
           if (p.lastTacticalType === 'shield') {
-            latestMsg = `🛡️ ${identity} vừa kích hoạt KHIÊN BẢO HỘ — giảm 50% xu mất nếu sai ở câu Cá cược!`;
+            latestTacticalMsg = `🛡️ ${identity} vừa kích hoạt KHIÊN BẢO HỘ — giảm 50% xu mất nếu sai ở câu Cá cược!`;
             latestType = 'shield';
           } else if (p.lastTacticalType === 'hope_star') {
-            latestMsg = `⭐ ${identity} vừa kích hoạt NGÔI SAO HY VỌNG — nhân đôi thưởng ở câu 20/30 xu!`;
+            latestTacticalMsg = `⭐ ${identity} vừa kích hoạt NGÔI SAO HY VỌNG — nhân đôi thưởng ở câu 20/30 xu!`;
             latestType = 'hope_star';
           }
         }
@@ -173,14 +234,20 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({
         seenTacticalMapRef.current[p.id] = ts;
       }
     }
-    if (latestMsg) {
-      setTacticalAlert(latestMsg);
+
+    if (latestTacticalMsg) {
+      pushHostNotice(latestTacticalId, 'tactical', latestTacticalMsg, 7000);
       if (latestType === 'shield') playShieldSfx();
       if (latestType === 'hope_star') playHopeStarSfx();
-      const t = window.setTimeout(() => setTacticalAlert(null), 7000);
-      return () => window.clearTimeout(t);
+    } else if (newestJoin) {
+      pushHostNotice(
+        `join_${newestJoin.id}`,
+        'join',
+        `🎉 ${newestJoin.displayName} vừa vào phòng! (Tổng: ${players.length} thí sinh)`,
+        4500,
+      );
     }
-  }, [players]);
+  }, [players, playersLoaded]);
 
   // Betting countdown timer
   useEffect(() => {
@@ -314,19 +381,37 @@ export const HostDashboard: React.FC<HostDashboardProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">
-      {/* Real-time Tactical Notification Toast to Host */}
-      {tacticalAlert && (
-        <div className="rounded-2xl px-5 py-3.5 bg-gradient-to-r from-indigo-950 via-violet-900 to-indigo-950 border-2 border-amber-400 text-amber-100 text-sm font-bold shadow-xl flex items-center justify-between gap-3 animate-pulse">
-          <span>{tacticalAlert}</span>
-          <button
-            type="button"
-            onClick={() => setTacticalAlert(null)}
-            className="text-xs px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
-          >
-            Đã hiểu
-          </button>
-        </div>
-      )}
+      {/* Fixed Floating Real-time Notification Overlay to Host */}
+      <div className="fixed top-16 sm:top-20 left-1/2 -translate-x-1/2 z-50 w-[min(94vw,42rem)] px-2 pointer-events-none">
+        <AnimatePresence>
+          {hostNotice && (
+            <motion.div
+              key={hostNotice.id}
+              initial={{ opacity: 0, y: -16, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.96 }}
+              transition={{ duration: 0.2 }}
+              className={`pointer-events-auto rounded-2xl px-4 sm:px-5 py-3.5 text-sm font-bold shadow-2xl border-2 flex items-center justify-between gap-3 ${
+                hostNotice.tone === 'tactical'
+                  ? 'bg-gradient-to-r from-indigo-950 via-violet-900 to-indigo-950 border-amber-400 text-amber-100'
+                  : hostNotice.tone === 'buzz'
+                    ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 border-amber-100 text-slate-950'
+                    : 'bg-emerald-950/95 border-emerald-400/80 text-emerald-100'
+              }`}
+            >
+              <span className="leading-snug">{hostNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setHostNotice(null)}
+                aria-label="Đóng thông báo"
+                className="p-1 rounded-lg hover:bg-black/15 shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Host Top Toolbar */}
       <div className="fantasy-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">

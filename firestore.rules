@@ -34,7 +34,7 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && request.auth.token.get('email_verified', false) == true;
     }
 
     function isOwner(userId) {
@@ -718,9 +718,9 @@ service cloud.firestore {
               isRoomHost(roomId) &&
               incoming().isManual == true
             ) ||
-            // Verified Google player self-joining
+            // Signed-in Google player self-joining
             (
-              isVerifiedUser() &&
+              isSignedIn() &&
               playerId == request.auth.uid &&
               incoming().uid == request.auth.uid &&
               incoming().isGuest == false &&
@@ -776,14 +776,14 @@ service cloud.firestore {
                 'uid', 'avatarId', 'avatarDataUrl', 'frameId', 'activeCoverId', 'activeTitle', 'rankTierId', 'linked', 'isGuest', 'updatedAt'
               ]) &&
               (
-                (isVerifiedUser() && incoming().uid == request.auth.uid && incoming().isGuest == false) ||
+                (isSignedIn() && incoming().uid == request.auth.uid && incoming().isGuest == false) ||
                 (get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true && incoming().uid == '' && incoming().isGuest == true)
               )
             ) ||
-            // Action 3: Verified player updates own avatar/nickname/title/rank in room
+            // Action 3: Signed-in player updates own avatar/nickname/title/rank in room
             (
               get(/databases/$(database)/documents/rooms/$(roomId)).data.status != 'finished' &&
-              isVerifiedUser() &&
+              isSignedIn() &&
               existing().uid == request.auth.uid &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'displayName', 'avatarId', 'avatarDataUrl', 'frameId', 'activeCoverId', 'activeTitle', 'rankTierId', 'updatedAt'
@@ -796,7 +796,7 @@ service cloud.firestore {
                 'coins', 'shieldActive', 'hopeStarActive', 'tacticalUsedCount', 'lastTacticalType', 'lastTacticalAtMs', 'updatedAt'
               ]) &&
               (
-                (isVerifiedUser() && existing().uid == request.auth.uid) ||
+                (isSignedIn() && existing().uid == request.auth.uid) ||
                 (existing().isGuest == true && get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true)
               ) && (
                 // Activate Khiên Bảo Hộ (-20 xu OR 1 Free Shield Card from Seasonal Rank)
@@ -833,7 +833,7 @@ service cloud.firestore {
                 'buzzCount', 'buzzTotalElapsedMs', 'fastestBuzzMs', 'updatedAt'
               ]) &&
               (
-                (isVerifiedUser() && existing().uid == request.auth.uid) ||
+                (isSignedIn() && existing().uid == request.auth.uid) ||
                 (existing().isGuest == true && get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true)
               )
             )
@@ -855,7 +855,7 @@ service cloud.firestore {
           get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'playing' &&
           get(/databases/$(database)/documents/rooms/$(roomId)).data.buzzerOpen == true &&
           exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().playerId)) && (
-            isVerifiedUser() ||
+            isSignedIn() ||
             get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true
           );
 
@@ -877,7 +877,7 @@ service cloud.firestore {
           get(/databases/$(database)/documents/rooms/$(roomId)).data.phase == 'betting' &&
           exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().playerId)) &&
           incoming().amount <= get(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().playerId)).data.coins && (
-            isVerifiedUser() ||
+            isSignedIn() ||
             get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true
           );
 
@@ -891,7 +891,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/rooms/$(roomId)) &&
           get(/databases/$(database)/documents/rooms/$(roomId)).data.phase == 'betting' &&
           incoming().amount <= get(/databases/$(database)/documents/rooms/$(roomId)/players/$(incoming().playerId)).data.coins && (
-            isVerifiedUser() ||
+            isSignedIn() ||
             get(/databases/$(database)/documents/rooms/$(roomId)).data.allowGuests == true
           );
 

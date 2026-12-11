@@ -338,6 +338,7 @@ export const RoomContainer: React.FC<RoomContainerProps> = ({ roomCode, onLeaveR
         <HostDashboard
           room={room}
           players={players}
+          playersLoaded={playersLoaded}
           buzzes={buzzes}
           bets={bets}
           questions={questions}

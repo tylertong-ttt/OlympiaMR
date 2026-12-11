@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Crown, Droplets, Eye, HelpCircle, LogIn, Maximize2, Megaphone, Minimize2, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AchievementsView } from './components/AchievementsView';
+import { AuthHelpModal } from './components/AuthHelpModal';
 import { AvatarView } from './components/AvatarView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OlympiaCoinIcon } from './components/GameIcons';
@@ -582,6 +583,8 @@ function OlympiaShell() {
         open={rulesOpen}
         onClose={() => setRulesOpen(false)}
       />
+
+      <AuthHelpModal />
     </div>
   );
 }

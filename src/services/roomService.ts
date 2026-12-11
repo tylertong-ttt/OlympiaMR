@@ -161,8 +161,12 @@ export async function joinRoomAsPlayer(params: {
 }): Promise<void> {
   const playerRef = doc(db, 'rooms', params.roomCode, 'players', params.playerId);
   try {
-    const existing = await getDoc(playerRef);
-    if (existing.exists()) return;
+    try {
+      const existing = await getDoc(playerRef);
+      if (existing.exists()) return;
+    } catch {
+      // Proceed to create if pre-check encountered transient cache/network issue
+    }
 
     await setDoc(playerRef, {
       id: params.playerId,
@@ -207,6 +211,33 @@ export async function joinRoomAsPlayer(params: {
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `rooms/${params.roomCode}/players/${params.playerId}`);
+  }
+}
+
+export async function syncRoomPlayerProfile(params: {
+  roomCode: string;
+  playerId: string;
+  displayName: string;
+  avatarId: string;
+  avatarDataUrl?: string;
+  frameId: string;
+  activeCoverId?: string;
+  activeTitle?: string;
+  rankTierId?: RankTierId;
+}): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'rooms', params.roomCode, 'players', params.playerId), {
+      displayName: params.displayName.trim().slice(0, LIMITS.DISPLAY_NAME_MAX) || 'Người chơi',
+      avatarId: params.avatarId || 'av_laurel',
+      avatarDataUrl: (params.avatarDataUrl || '').slice(0, LIMITS.AVATAR_DATA_URL_MAX),
+      frameId: params.frameId || 'frame_pearl',
+      activeCoverId: params.activeCoverId || 'cover_olympia_sunset',
+      activeTitle: (params.activeTitle || '').slice(0, 60),
+      rankTierId: params.rankTierId || 'bronze',
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Best-effort cosmetic sync; never interrupt gameplay
   }
 }
 
@@ -466,10 +497,19 @@ export async function broadcastQuestion(params: {
 }
 
 export async function toggleBuzzer(roomCode: string, open: boolean): Promise<void> {
+  const now = Date.now();
   try {
     await updateDoc(doc(db, 'rooms', roomCode), {
       buzzerOpen: open,
-      buzzerOpenedAtMs: open ? Date.now() : 0,
+      buzzerOpenedAtMs: open ? now : 0,
+      ...(open
+        ? {
+            lastEventId: `ev_${now.toString(36)}`,
+            lastEventType: 'info',
+            lastEventMessage: '🔔 Quản trò đã MỞ CHUÔNG! Bấm ngay để giành quyền trả lời!',
+            lastEventDelta: 0,
+          }
+        : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -856,12 +896,17 @@ export async function revealCurrentAnswer(
   answerText: string,
   explanationText?: string,
 ): Promise<void> {
+  const now = Date.now();
   try {
     await updateDoc(doc(db, 'rooms', roomCode), {
       phase: 'answer_revealed',
       buzzerOpen: false,
       revealedAnswer: answerText.slice(0, LIMITS.ANSWER_MAX),
       revealedExplanation: (explanationText || '').slice(0, LIMITS.EXPLANATION_MAX),
+      lastEventId: `ev_${now.toString(36)}`,
+      lastEventType: 'info',
+      lastEventMessage: '💡 Quản trò vừa công bố đáp án chính thức!',
+      lastEventDelta: 0,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {

@@ -14,14 +14,17 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { formatPlayerIdentityText } from '../data/progression';
 import {
   activateTacticalItem,
   joinRoomAsPlayer,
   linkManualPlayerSlot,
   placeAuctionBet,
   pressBuzzer,
+  syncRoomPlayerProfile,
 } from '../services/roomService';
 import { LIMITS, type GameRoom, type RoomBet, type RoomBuzz, type RoomPlayer } from '../types/game';
 import {
@@ -90,9 +93,37 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
   const [remainingSec, setRemainingSec] = useState(0);
   const [muted, setMuted] = useState(isSoundMuted());
   const [toastBanner, setToastBanner] = useState<{ id: string; type: string; text: string } | null>(null);
+  const mountedRef = useRef<boolean>(true);
   const lastSeenEventIdRef = useRef<string>('');
   const lastTickRef = useRef<number>(-1);
   const joinAttemptKeyRef = useRef<string>('');
+  const toastTimerRef = useRef<number | null>(null);
+  const retryTimerRef = useRef<number | null>(null);
+  const syncedProfileKeyRef = useRef<string>('');
+  const seenPlayerIdsRef = useRef<Set<string> | null>(null);
+  const seenTacticalMapRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+    };
+  }, []);
+
+  const pushToast = (id: string, type: string, text: string, durationMs = 5500) => {
+    if (!mountedRef.current) return;
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToastBanner({ id, type, text });
+    toastTimerRef.current = window.setTimeout(() => {
+      if (!mountedRef.current) return;
+      setToastBanner((cur) => (cur?.id === id ? null : cur));
+      toastTimerRef.current = null;
+    }, durationMs);
+  };
 
   // Determine current player's record in room (either self-joined or linked manual slot)
   const myPlayer = useMemo(() => {
@@ -142,65 +173,145 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
 
   const myBet = myPlayer ? activeBets.find((b) => b.playerId === myPlayer.id) : null;
 
-  // Auto-join ONCE after initial players snapshot loads (never loop on error!)
+  // Always keep latest identity snapshot in a ref so auto-join doesn't cancel mid-flight when profile resolves
+  const joinPayloadRef = useRef({
+    uid: firebaseUser?.uid ?? '',
+    displayName:
+      profile?.displayName ||
+      firebaseUser?.displayName ||
+      currentDisplayName ||
+      'Nhà leo núi',
+    avatarId: currentAvatarId,
+    avatarDataUrl: currentAvatarDataUrl,
+    frameId: currentFrameId,
+    activeCoverId: currentCoverId,
+    activeTitle: currentTitle,
+    rankTierId: currentRankTier.id,
+    isGuest: !firebaseUser,
+  });
+  joinPayloadRef.current = {
+    uid: firebaseUser?.uid ?? '',
+    displayName:
+      profile?.displayName ||
+      firebaseUser?.displayName ||
+      currentDisplayName ||
+      'Nhà leo núi',
+    avatarId: currentAvatarId,
+    avatarDataUrl: currentAvatarDataUrl,
+    frameId: currentFrameId,
+    activeCoverId: currentCoverId,
+    activeTitle: currentTitle,
+    rankTierId: currentRankTier.id,
+    isGuest: !firebaseUser,
+  };
+
+  const parseJoinError = (err: unknown): string => {
+    if (err instanceof Error) {
+      try {
+        const parsed = JSON.parse(err.message) as { error?: string };
+        if (parsed.error) return `Lỗi kết nối phòng: ${parsed.error}`;
+      } catch {
+        // plain error message
+      }
+      return err.message;
+    }
+    return 'Không thể ghi danh vào phòng. Vui lòng kiểm tra kết nối mạng và thử lại.';
+  };
+
+  const hasMyPlayer = Boolean(myPlayer);
+
+  // Auto-join ONCE after initial players snapshot loads (with 1 automatic retry on transient error)
   useEffect(() => {
-    if (!playersLoaded || myPlayer || unlinkedManualSlots.length > 0) return;
-    // Wait briefly for Google user profile to resolve so real name/avatar/rank are used immediately
+    if (!playersLoaded || hasMyPlayer || unlinkedManualSlots.length > 0) return;
     const attemptKey = `${room.roomCode}_${myIdentityId}`;
     if (joinAttemptKeyRef.current === attemptKey) return;
     joinAttemptKeyRef.current = attemptKey;
 
-    const resolvedName =
-      profile?.displayName ||
-      firebaseUser?.displayName ||
-      currentDisplayName ||
-      'Nhà leo núi';
+    const executeJoin = (attemptNumber: number) => {
+      if (!mountedRef.current) return;
+      const snap = joinPayloadRef.current;
+      setJoining(true);
+      setJoinError(null);
 
-    let active = true;
-    setJoining(true);
-    setJoinError(null);
-
-    void joinRoomAsPlayer({
-      roomCode: room.roomCode,
-      playerId: myIdentityId,
-      uid: firebaseUser?.uid ?? '',
-      displayName: resolvedName,
-      avatarId: currentAvatarId,
-      avatarDataUrl: currentAvatarDataUrl,
-      frameId: currentFrameId,
-      activeCoverId: currentCoverId,
-      activeTitle: currentTitle,
-      rankTierId: currentRankTier.id,
-      isGuest: !firebaseUser,
-    })
-      .catch((err) => {
-        if (!active) return;
-        let readable = 'Không thể tự động ghi danh vào phòng. Vui lòng thử lại.';
-        if (err instanceof Error) {
-          try {
-            const parsed = JSON.parse(err.message) as { error?: string };
-            readable = parsed.error ? `Lỗi kết nối phòng: ${parsed.error}` : err.message;
-          } catch {
-            readable = err.message;
-          }
-        }
-        setJoinError(readable);
+      void joinRoomAsPlayer({
+        roomCode: room.roomCode,
+        playerId: myIdentityId,
+        uid: snap.uid,
+        displayName: snap.displayName,
+        avatarId: snap.avatarId,
+        avatarDataUrl: snap.avatarDataUrl,
+        frameId: snap.frameId,
+        activeCoverId: snap.activeCoverId,
+        activeTitle: snap.activeTitle,
+        rankTierId: snap.rankTierId,
+        isGuest: snap.isGuest,
       })
-      .finally(() => {
-        if (active) setJoining(false);
-      });
-
-    return () => {
-      active = false;
+        .then(() => {
+          if (!mountedRef.current) return;
+          setJoining(false);
+        })
+        .catch((err) => {
+          if (!mountedRef.current) return;
+          if (attemptNumber === 1) {
+            retryTimerRef.current = window.setTimeout(() => {
+              retryTimerRef.current = null;
+              executeJoin(2);
+            }, 1200);
+            return;
+          }
+          joinAttemptKeyRef.current = '';
+          setJoinError(parseJoinError(err));
+          setJoining(false);
+        });
     };
+
+    executeJoin(1);
+  }, [playersLoaded, hasMyPlayer, unlinkedManualSlots.length, room.roomCode, myIdentityId]);
+
+  // Best-effort cosmetic/profile sync if Google profile finished loading right after joining
+  useEffect(() => {
+    if (!firebaseUser || !profile || !myPlayer || myPlayer.isGuest) return;
+    if (myPlayer.uid !== firebaseUser.uid) return;
+
+    const desiredName = (profile.displayName || firebaseUser.displayName || currentDisplayName || 'Nhà leo núi').trim();
+    const desiredAvatarId = currentAvatarId || 'av_laurel';
+    const desiredAvatarUrl = currentAvatarDataUrl || '';
+    const desiredFrameId = currentFrameId || 'frame_pearl';
+    const desiredCoverId = currentCoverId || 'cover_olympia_sunset';
+    const desiredTitle = currentTitle || '';
+    const desiredRankTier = currentRankTier.id;
+
+    const differs =
+      myPlayer.displayName !== desiredName ||
+      myPlayer.avatarId !== desiredAvatarId ||
+      (myPlayer.avatarDataUrl || '') !== desiredAvatarUrl ||
+      myPlayer.frameId !== desiredFrameId ||
+      (myPlayer.activeCoverId || '') !== desiredCoverId ||
+      (myPlayer.activeTitle || '') !== desiredTitle ||
+      myPlayer.rankTierId !== desiredRankTier;
+
+    if (!differs) return;
+
+    const fingerprint = `${myPlayer.id}|${desiredName}|${desiredAvatarId}|${desiredAvatarUrl.length}|${desiredFrameId}|${desiredCoverId}|${desiredTitle}|${desiredRankTier}`;
+    if (syncedProfileKeyRef.current === fingerprint) return;
+    syncedProfileKeyRef.current = fingerprint;
+
+    void syncRoomPlayerProfile({
+      roomCode: room.roomCode,
+      playerId: myPlayer.id,
+      displayName: desiredName,
+      avatarId: desiredAvatarId,
+      avatarDataUrl: desiredAvatarUrl,
+      frameId: desiredFrameId,
+      activeCoverId: desiredCoverId,
+      activeTitle: desiredTitle,
+      rankTierId: desiredRankTier,
+    });
   }, [
-    playersLoaded,
-    myPlayer,
-    unlinkedManualSlots.length,
-    room.roomCode,
-    myIdentityId,
     firebaseUser,
-    profile?.displayName,
+    profile,
+    myPlayer,
+    room.roomCode,
     currentDisplayName,
     currentAvatarId,
     currentAvatarDataUrl,
@@ -245,11 +356,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     lastSeenEventIdRef.current = room.lastEventId;
     if (!room.lastEventMessage) return;
 
-    setToastBanner({
-      id: room.lastEventId,
-      type: room.lastEventType,
-      text: room.lastEventMessage,
-    });
+    pushToast(room.lastEventId, room.lastEventType, room.lastEventMessage, 5500);
 
     if ((room.lastEventType === 'coins' || room.lastEventType === 'tactical') && (room.lastEventDelta ?? 0) > 0) {
       playCoinsSfx();
@@ -262,12 +369,67 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     } else if (room.lastEventType === 'bet_lost') {
       playWrongSfx();
     }
-
-    const timeout = window.setTimeout(() => {
-      setToastBanner((cur) => (cur?.id === room.lastEventId ? null : cur));
-    }, 5500);
-    return () => window.clearTimeout(timeout);
   }, [room.lastEventId, room.lastEventType, room.lastEventMessage, room.lastEventDelta]);
+
+  // Real-time player join & tactical item activation toasts
+  useEffect(() => {
+    if (!playersLoaded) return;
+
+    if (seenPlayerIdsRef.current === null) {
+      seenPlayerIdsRef.current = new Set(players.map((p) => p.id));
+      for (const p of players) {
+        seenTacticalMapRef.current[p.id] = p.lastTacticalAtMs ?? 0;
+      }
+      return;
+    }
+
+    let newestJoin: RoomPlayer | null = null;
+    let tacticalNotice: { id: string; text: string; type: 'shield' | 'hope_star'; isSelf: boolean } | null = null;
+
+    for (const p of players) {
+      const isSelf = p.id === myIdentityId || p.id === myPlayer?.id;
+      if (!seenPlayerIdsRef.current.has(p.id)) {
+        seenPlayerIdsRef.current.add(p.id);
+        if (!isSelf) {
+          newestJoin = p;
+        }
+      }
+
+      const ts = p.lastTacticalAtMs ?? 0;
+      const prevTs = seenTacticalMapRef.current[p.id];
+      if (ts > 0 && prevTs !== undefined && ts !== prevTs) {
+        seenTacticalMapRef.current[p.id] = ts;
+        const identity = formatPlayerIdentityText(p.displayName, p.rankTierId, p.activeTitle);
+        if (p.lastTacticalType === 'shield') {
+          tacticalNotice = {
+            id: `tactical_${p.id}_${ts}`,
+            type: 'shield',
+            text: `🛡️ ${identity} vừa kích hoạt Khiên Bảo Hộ!`,
+            isSelf,
+          };
+        } else if (p.lastTacticalType === 'hope_star') {
+          tacticalNotice = {
+            id: `tactical_${p.id}_${ts}`,
+            type: 'hope_star',
+            text: `⭐ ${identity} vừa kích hoạt Ngôi Sao Hy Vọng!`,
+            isSelf,
+          };
+        }
+      } else if (prevTs === undefined) {
+        seenTacticalMapRef.current[p.id] = ts;
+      }
+    }
+
+    if (tacticalNotice) {
+      pushToast(tacticalNotice.id, 'tactical', tacticalNotice.text, 5500);
+      if (!tacticalNotice.isSelf) {
+        if (tacticalNotice.type === 'shield') playShieldSfx();
+        if (tacticalNotice.type === 'hope_star') playHopeStarSfx();
+      }
+    } else if (newestJoin) {
+      pushToast(`join_${newestJoin.id}`, 'info', `🎉 ${newestJoin.displayName} vừa vào phòng đấu!`, 4200);
+    }
+  }, [players, playersLoaded, myIdentityId, myPlayer?.id]);
 
   const handleJoinFresh = async () => {
     setJoining(true);
@@ -460,51 +622,102 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({
     );
   }
 
-  return (
-    <div className="max-w-3xl mx-auto space-y-4 pb-8">
-      {/* Visible Join Error Banner with Manual Retry (prevents silent loop & explains any rule/network issue) */}
-      {joinError && !myPlayer && (
-        <div className="rounded-2xl bg-rose-50 border-2 border-rose-400 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
-          <div className="flex items-start gap-2.5 text-xs text-rose-900">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+  // Dedicated Registration Gate whenever player is not yet registered in room (never pretend joined!)
+  if (!myPlayer) {
+    return (
+      <div className="max-w-lg mx-auto fantasy-card rounded-2xl p-6 sm:p-8 space-y-5 text-center">
+        {joining ? (
+          <div className="py-6 flex flex-col items-center gap-3">
+            <Loader2 className="w-8 h-8 animate-spin text-amber-600" />
+            <h2 className="font-display text-xl font-bold text-slate-900">
+              Đang ghi danh vào phòng #{room.roomCode}...
+            </h2>
+            <p className="text-xs text-slate-600">
+              Hệ thống đang đồng bộ tên &ldquo;{joinPayloadRef.current.displayName}&rdquo; lên sân khấu Quản trò.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
             <div>
-              <div className="font-bold">Chưa thể ghi danh vào phòng #{room.roomCode}</div>
-              <div className="mt-0.5 opacity-90 break-words">{joinError}</div>
+              <h2 className="font-display text-2xl font-bold text-slate-900">
+                Xác nhận vào phòng #{room.roomCode}
+              </h2>
+              <p className="text-xs text-slate-600 mt-1">
+                {joinError
+                  ? 'Thiết bị chưa thể tự động ghi danh lên danh sách phòng đấu. Hãy bấm nút bên dưới để vào lại ngay.'
+                  : `Bấm xác nhận để ghi danh với tên "${joinPayloadRef.current.displayName}" vào phòng "${room.title}".`}
+              </p>
+            </div>
+
+            {joinError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-300 px-3.5 py-2.5 text-xs font-semibold text-rose-800 text-left break-words">
+                {joinError}
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                disabled={joining}
+                onClick={() => void handleJoinFresh()}
+                className="gold-action-btn flex-1 py-3 rounded-xl text-sm font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-4 h-4 ${joining ? 'animate-spin' : ''}`} />
+                {joinError ? 'Thử vào phòng lại' : 'Vào phòng ngay'}
+              </button>
+              <button
+                type="button"
+                onClick={onLeaveRoom}
+                className="px-4 py-3 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-sm font-bold cursor-pointer"
+              >
+                Rời phòng
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={joining}
-            onClick={() => void handleJoinFresh()}
-            className="gold-action-btn px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${joining ? 'animate-spin' : ''}`} />
-            {joining ? 'Đang thử lại...' : 'Thử vào phòng lại'}
-          </button>
-        </div>
-      )}
-      {/* Real-time Floating Celebration / Auction Banner */}
-      <AnimatePresence>
-        {toastBanner && (
-          <motion.div
-            key={toastBanner.id}
-            initial={{ opacity: 0, y: -16, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -12, scale: 0.97 }}
-            transition={{ duration: 0.2 }}
-            className={`rounded-2xl px-5 py-3.5 text-sm font-bold shadow-lg border flex items-center gap-3 ${
-              toastBanner.type === 'auction_win' || toastBanner.type === 'bet_won' || toastBanner.type === 'tactical'
-                ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 border-amber-200'
-                : toastBanner.type === 'bet_lost'
-                  ? 'bg-rose-950/95 text-rose-100 border-rose-400/50'
-                  : 'bg-indigo-950/95 text-amber-100 border-amber-400/50'
-            }`}
-          >
-            <Sparkles className="w-5 h-5 shrink-0" />
-            <span>{toastBanner.text}</span>
-          </motion.div>
         )}
-      </AnimatePresence>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-4 pb-8">
+      {/* Real-time Fixed Floating Celebration / Auction / Event Notification */}
+      <div className="fixed top-16 sm:top-20 left-1/2 -translate-x-1/2 z-50 w-[min(94vw,42rem)] px-2 pointer-events-none">
+        <AnimatePresence>
+          {toastBanner && (
+            <motion.div
+              key={toastBanner.id}
+              initial={{ opacity: 0, y: -16, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.96 }}
+              transition={{ duration: 0.2 }}
+              className={`pointer-events-auto rounded-2xl px-4 sm:px-5 py-3.5 text-sm font-bold shadow-2xl border-2 flex items-center justify-between gap-3 ${
+                toastBanner.type === 'auction_win' || toastBanner.type === 'bet_won' || toastBanner.type === 'tactical'
+                  ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-slate-950 border-amber-100'
+                  : toastBanner.type === 'bet_lost'
+                    ? 'bg-rose-950/95 text-rose-100 border-rose-400/70'
+                    : 'bg-indigo-950/95 text-amber-100 border-amber-400/70'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Sparkles className="w-5 h-5 shrink-0" />
+                <span className="leading-snug">{toastBanner.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToastBanner(null)}
+                aria-label="Đóng thông báo"
+                className="p-1 rounded-lg hover:bg-black/15 shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* Personal HUD Strip — Mobile-Safe Wrapping */}
       <div className="fantasy-card rounded-2xl p-3.5 sm:p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
